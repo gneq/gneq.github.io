@@ -211,14 +211,11 @@ jobs:
             '  <form method="dialog" id="ui-modal-form" class="ui-dialog-form">',
             '    <p id="ui-modal-message" class="ui-dialog-message"></p>',
             '    <input id="ui-modal-input" class="ui-dialog-input" type="text" autocomplete="off" />',
-            '    <div id="ui-modal-actions-scroll" class="ui-dialog-actions-scroll" title="가로로 스크롤해 왼쪽으로 이동">',
-            '      <div class="ui-dialog-actions-track">',
-            '        <div class="ui-dialog-actions">',
-            '          <button type="button" id="ui-modal-cancel" class="ui-dialog-btn">취소</button>',
-            '          <button type="submit" id="ui-modal-ok" class="ui-dialog-btn primary">확인</button>',
-            '        </div>',
-            '      </div>',
+            '    <div id="ui-modal-actions" class="ui-dialog-actions">',
+            '      <button type="button" id="ui-modal-cancel" class="ui-dialog-btn">취소</button>',
+            '      <button type="submit" id="ui-modal-ok" class="ui-dialog-btn primary">확인</button>',
             '    </div>',
+            '    <button type="button" id="ui-modal-flip-btn" class="ui-dialog-flip-btn">⇄ 버튼 위치: 우측</button>',
             '  </form>',
             '</dialog>'
           ].join("\n");
@@ -227,27 +224,47 @@ jobs:
             "<script>",
             'const TOKEN_KEY = "gh_pages_delete_token";',
             'const DETAILS_STATE_PREFIX = "gh_pages_details_state:";',
+            'const DIALOG_ALIGN_KEY = "gh_pages_dialog_align";',
             "let activeDialogResolver = null;",
             "function getModalElements() {",
             "  const dialog = document.getElementById(\"ui-modal-dialog\");",
             "  const form = document.getElementById(\"ui-modal-form\");",
             "  const messageEl = document.getElementById(\"ui-modal-message\");",
             "  const inputEl = document.getElementById(\"ui-modal-input\");",
-            "  const actionsScrollEl = document.getElementById(\"ui-modal-actions-scroll\");",
+            "  const actionsEl = document.getElementById(\"ui-modal-actions\");",
             "  const cancelBtn = document.getElementById(\"ui-modal-cancel\");",
             "  const okBtn = document.getElementById(\"ui-modal-ok\");",
-            "  return { dialog, form, messageEl, inputEl, actionsScrollEl, cancelBtn, okBtn };",
+            "  const flipBtn = document.getElementById(\"ui-modal-flip-btn\");",
+            "  return { dialog, form, messageEl, inputEl, actionsEl, cancelBtn, okBtn, flipBtn };",
             "}",
-            "function resetDialogActionsScroll() {",
-            "  const { actionsScrollEl } = getModalElements();",
-            "  if (!actionsScrollEl) return;",
-            "  requestAnimationFrame(() => {",
-            "    actionsScrollEl.scrollLeft = 0;",
-            "  });",
+            "function applyDialogAlignment(align) {",
+            "  const { actionsEl, flipBtn } = getModalElements();",
+            "  const isLeft = align === \"left\";",
+            "  if (actionsEl) {",
+            "    actionsEl.classList.toggle(\"align-left\", isLeft);",
+            "  }",
+            "  if (flipBtn) {",
+            "    flipBtn.textContent = isLeft ? \"⇄ 버튼 위치: 좌측\" : \"⇄ 버튼 위치: 우측\";",
+            "  }",
             "}",
             "function initDialogSystem() {",
-            "  const { dialog, form, cancelBtn } = getModalElements();",
+            "  const { dialog, form, cancelBtn, flipBtn } = getModalElements();",
             "  if (!dialog || !form || !cancelBtn) return;",
+            "  let savedAlign = \"right\";",
+            "  try {",
+            "    savedAlign = localStorage.getItem(DIALOG_ALIGN_KEY) === \"left\" ? \"left\" : \"right\";",
+            "  } catch (e) {}",
+            "  applyDialogAlignment(savedAlign);",
+            "  if (flipBtn) {",
+            "    flipBtn.addEventListener(\"click\", () => {",
+            "      const { actionsEl } = getModalElements();",
+            "      const nextAlign = actionsEl && actionsEl.classList.contains(\"align-left\") ? \"right\" : \"left\";",
+            "      applyDialogAlignment(nextAlign);",
+            "      try {",
+            "        localStorage.setItem(DIALOG_ALIGN_KEY, nextAlign);",
+            "      } catch (e) {}",
+            "    });",
+            "  }",
             "  cancelBtn.addEventListener(\"click\", () => {",
             "    dialog.close(\"cancel\");",
             "  });",
@@ -305,18 +322,13 @@ jobs:
             "      }",
             "    };",
             "    dialog.showModal();",
-            "    resetDialogActionsScroll();",
             "    if (mode === \"prompt\") {",
             "      setTimeout(() => {",
-            "        inputEl.focus({ preventScroll: true });",
+            "        inputEl.focus();",
             "        inputEl.select();",
-            "        resetDialogActionsScroll();",
             "      }, 0);",
             "    } else {",
-            "      setTimeout(() => {",
-            "        okBtn.focus({ preventScroll: true });",
-            "        resetDialogActionsScroll();",
-            "      }, 0);",
+            "      setTimeout(() => okBtn.focus(), 0);",
             "    }",
             "  });",
             "}",
@@ -1066,8 +1078,7 @@ jobs:
                 align-items: center;
                 gap: 4px;
                 flex-wrap: wrap;
-                flex: 0 1 auto;
-                min-width: 0;
+                flex: 0 0 auto;
               }
               .author-badge {
                 display: inline-flex;
@@ -1083,7 +1094,7 @@ jobs:
                 white-space: nowrap;
                 overflow: hidden;
                 text-overflow: ellipsis;
-                max-width: 150px;
+                max-width: 100%;
                 flex: 0 1 auto;
                 min-width: 0;
                 margin-left: auto;
@@ -1240,24 +1251,14 @@ jobs:
                 outline: 2px solid var(--accent-bg);
                 border-color: var(--accent);
               }
-              .ui-dialog-actions-scroll {
-                width: 100%;
-                overflow-x: auto;
-                overflow-y: hidden;
-                scrollbar-width: thin;
-                -webkit-overflow-scrolling: touch;
-                padding-bottom: 2px;
-              }
-              .ui-dialog-actions-track {
-                display: flex;
-                width: calc(200% - 130px);
-                align-items: center;
-              }
               .ui-dialog-actions {
-                display: inline-flex;
+                display: flex;
+                justify-content: flex-end;
                 gap: 8px;
-                margin-left: calc(100% - 130px);
-                flex-shrink: 0;
+                margin-top: 2px;
+              }
+              .ui-dialog-actions.align-left {
+                justify-content: flex-start;
               }
               .ui-dialog-btn {
                 display: inline-flex;
@@ -1290,6 +1291,22 @@ jobs:
                 background: var(--danger);
                 color: #ffffff;
               }
+              .ui-dialog-flip-btn {
+                width: 100%;
+                padding: 6px 12px;
+                border: 1px dashed var(--border);
+                border-radius: 8px;
+                background: var(--surface);
+                color: var(--muted);
+                font-family: inherit;
+                font-size: 0.78rem;
+                font-weight: 600;
+                cursor: pointer;
+              }
+              .ui-dialog-flip-btn:hover {
+                color: var(--text);
+                background: #eef1f4;
+              }
               @media (max-width: 600px) {
                 :root { --header-h: 54px; }
                 body { padding: calc(var(--header-h) + 14px) 10px 36px; font-size: 15px; }
@@ -1316,7 +1333,6 @@ jobs:
                 .author-badge {
                   padding: 1px 5px;
                   font-size: 0.7rem;
-                  max-width: 88px;
                 }
                 .date {
                   font-size: 0.73rem;
