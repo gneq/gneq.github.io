@@ -31,6 +31,7 @@ jobs:
           const { execSync } = require("child_process");
 
           const rootDir = process.cwd();
+          const nowDate = new Date();
           const tabs = [
             { key: "co", label: "co", href: "../co/" },
             { key: "col", label: "col", href: "../col/" },
@@ -66,7 +67,16 @@ jobs:
             return `${d.year}-${d.month}-${d.day}`;
           }
 
-          const todayKstStr = formatKstDateOnly(new Date());
+          function formatRelativeToday(date, referenceNow = nowDate) {
+            const diffMs = Math.max(0, referenceNow.getTime() - date.getTime());
+            const diffMinutes = Math.floor(diffMs / 60000);
+            if (diffMinutes < 1) return "방금전";
+            if (diffMinutes < 60) return `${diffMinutes}분전`;
+            const diffHours = Math.floor(diffMinutes / 60);
+            return `${diffHours}시간전`;
+          }
+
+          const todayKstStr = formatKstDateOnly(nowDate);
 
           function getGitOrStatMtime(repoRelPath, fullPath) {
             try {
@@ -92,16 +102,31 @@ jobs:
               .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(parseInt(code, 10)));
           }
 
-          function getHtmlPageTitle(fullPath) {
+          function readHtmlMeta(fullPath) {
             try {
               const content = fs.readFileSync(fullPath, "utf-8");
-              const match = content.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-              if (match && match[1]) {
-                const cleaned = decodeHtmlEntities(match[1]).replace(/\s+/g, " ").trim();
-                if (cleaned) return cleaned;
+              let pageTitle = "";
+              const titleMatch = content.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+              if (titleMatch && titleMatch[1]) {
+                pageTitle = decodeHtmlEntities(titleMatch[1]).replace(/\s+/g, " ").trim();
               }
+
+              let author = "";
+              const metaTags = content.match(/<meta\b[^>]*>/gi) || [];
+              for (const tag of metaTags) {
+                const nameAttr = tag.match(/\bname\s*=\s*["']([^"']*)["']/i);
+                if (nameAttr && nameAttr[1].trim().toLowerCase() === "author") {
+                  const contentAttr = tag.match(/\bcontent\s*=\s*["']([^"']*)["']/i);
+                  if (contentAttr) {
+                    author = decodeHtmlEntities(contentAttr[1]).replace(/\s+/g, " ").trim();
+                  }
+                  break;
+                }
+              }
+
+              return { pageTitle, author };
             } catch (e) {}
-            return "";
+            return { pageTitle: "", author: "" };
           }
 
           function escapeAttr(str) {
@@ -131,10 +156,12 @@ jobs:
             href,
             fileName,
             pageTitle,
+            author = "",
             repoPath,
-            timeStr,
+            mtime,
             openInNewTab,
-            allowTitleEdit = false
+            allowTitleEdit = false,
+            allowAuthorEdit = false
           }) {
             const targetAttr = openInNewTab ? ' target="_blank" rel="noopener"' : "";
             const baseName = fileName.replace(/\.html$/i, "");
@@ -142,18 +169,32 @@ jobs:
             const subtitleHtml = showSubtitle
               ? `<span class="page-title">${escapeAttr(pageTitle)}</span>`
               : "";
+            const authorHtml = author
+              ? `<span class="author-badge">저자: ${escapeAttr(author)}</span>`
+              : `<span class="author-badge empty">저자 미지정</span>`;
+
+            const dayStr = formatKstDateOnly(mtime);
+            const isToday = dayStr === todayKstStr;
+            const displayTime = isToday ? formatRelativeToday(mtime, nowDate) : formatKst(mtime);
+
             const titleBtnHtml = allowTitleEdit
               ? `<button type="button" class="rename-file-btn" data-path="${escapeAttr(repoPath)}" data-title="${escapeAttr(pageTitle || "")}" onclick="editPageTitle(this)" title="페이지 제목 변경">제목</button>`
               : "";
+            const authorBtnHtml = allowAuthorEdit
+              ? `<button type="button" class="rename-file-btn" data-path="${escapeAttr(repoPath)}" data-author="${escapeAttr(author || "")}" onclick="editAuthorMeta(this)" title="저자(meta author) 변경">저자</button>`
+              : "";
+
             return `<li>
               <div class="file-main">
                 <a href="${escapeAttr(href)}"${targetAttr}>${escapeAttr(baseName)}</a>
                 ${subtitleHtml}
+                ${authorHtml}
               </div>
               <span class="meta">
-                <span class="date">${timeStr}</span>
+                <span class="date" data-mtime="${mtime.getTime()}" data-day="${escapeAttr(dayStr)}">${escapeAttr(displayTime)}</span>
                 ${titleBtnHtml}
-                <button type="button" class="rename-file-btn" data-path="${escapeAttr(repoPath)}" data-file="${escapeAttr(fileName)}" onclick="renameHtmlFile(this)" title="파일명 변경">변경</button>
+                ${authorBtnHtml}
+                <button type="button" class="rename-file-btn" data-path="${escapeAttr(repoPath)}" data-file="${escapeAttr(fileName)}" onclick="renameHtmlFile(this)" title="파일명 변경">파일명</button>
                 <button type="button" class="del-btn" data-path="${escapeAttr(repoPath)}" onclick="deleteHtmlFile(this)" title="GitHub에서 삭제">삭제</button>
               </span>
             </li>`;
@@ -162,6 +203,7 @@ jobs:
           const clientScript = [
             "<script>",
             'const TOKEN_KEY = "gh_pages_delete_token";',
+            'const DETAILS_STATE_PREFIX = "gh_pages_details_state:";',
             "function getRepoInfo() {",
             "  const hostParts = window.location.hostname.split(\".\");",
             "  const owner = hostParts[0] || \"\";",
@@ -200,6 +242,76 @@ jobs:
             "    bytes[i] = bin.charCodeAt(i);",
             "  }",
             "  return new TextDecoder(\"utf-8\").decode(bytes);",
+            "}",
+            "function getKstDayString(dateObj) {",
+            "  const parts = new Intl.DateTimeFormat(\"ko-KR\", {",
+            "    timeZone: \"Asia/Seoul\",",
+            "    year: \"numeric\",",
+            "    month: \"2-digit\",",
+            "    day: \"2-digit\"",
+            "  }).formatToParts(dateObj);",
+            "  const map = {};",
+            "  for (const p of parts) map[p.type] = p.value;",
+            "  return `${map.year}-${map.month}-${map.day}`;",
+            "}",
+            "function updateTodayRelativeTimes() {",
+            "  const now = new Date();",
+            "  const todayStr = getKstDayString(now);",
+            "  document.querySelectorAll(\".date[data-mtime][data-day]\").forEach((el) => {",
+            "    const day = el.getAttribute(\"data-day\");",
+            "    const mtime = Number(el.getAttribute(\"data-mtime\"));",
+            "    if (!day || !Number.isFinite(mtime) || day !== todayStr) return;",
+            "    const diffMs = Math.max(0, now.getTime() - mtime);",
+            "    const mins = Math.floor(diffMs / 60000);",
+            "    if (mins < 1) {",
+            "      el.textContent = \"방금전\";",
+            "    } else if (mins < 60) {",
+            "      el.textContent = `${mins}분전`;",
+            "    } else {",
+            "      el.textContent = `${Math.floor(mins / 60)}시간전`;",
+            "    }",
+            "  });",
+            "}",
+            "function getDetailsStorageKey() {",
+            "  return DETAILS_STATE_PREFIX + window.location.pathname;",
+            "}",
+            "function readSavedDetailsMap() {",
+            "  try {",
+            "    const raw = localStorage.getItem(getDetailsStorageKey());",
+            "    return raw ? JSON.parse(raw) : {};",
+            "  } catch (e) {",
+            "    return {};",
+            "  }",
+            "}",
+            "function writeSavedDetailsMap(mapObj) {",
+            "  try {",
+            "    localStorage.setItem(getDetailsStorageKey(), JSON.stringify(mapObj));",
+            "  } catch (e) {}",
+            "}",
+            "function initDetailsPersistence() {",
+            "  const saved = readSavedDetailsMap();",
+            "  const allDetails = Array.from(document.querySelectorAll(\"details\"));",
+            "  allDetails.forEach((det, idx) => {",
+            "    const key = det.getAttribute(\"data-details-key\") || String(idx);",
+            "    det.setAttribute(\"data-details-key\", key);",
+            "    if (Object.prototype.hasOwnProperty.call(saved, key)) {",
+            "      det.open = Boolean(saved[key]);",
+            "    }",
+            "    det.addEventListener(\"toggle\", () => {",
+            "      const currentMap = readSavedDetailsMap();",
+            "      currentMap[key] = det.open;",
+            "      writeSavedDetailsMap(currentMap);",
+            "    });",
+            "  });",
+            "}",
+            "function setAllDetailsOpen(isOpen) {",
+            "  const currentMap = readSavedDetailsMap();",
+            "  document.querySelectorAll(\"details\").forEach((det, idx) => {",
+            "    const key = det.getAttribute(\"data-details-key\") || String(idx);",
+            "    det.open = isOpen;",
+            "    currentMap[key] = isOpen;",
+            "  });",
+            "  writeSavedDetailsMap(currentMap);",
             "}",
             "function manageToken() {",
             "  const current = localStorage.getItem(TOKEN_KEY) || \"\";",
@@ -289,6 +401,90 @@ jobs:
             "    alert(`'${filePath}'의 제목이 '${nextTitle}'(으)로 변경되었습니다. Pages 재배포까지 잠시 기다려 주세요.`);",
             "  } catch (err) {",
             "    alert(`제목 변경 중 오류가 발생했습니다:\\n${err.message}`);",
+            "  } finally {",
+            "    btn.disabled = false;",
+            "    btn.textContent = origText;",
+            "  }",
+            "}",
+            "async function editAuthorMeta(btn) {",
+            "  const filePath = btn.getAttribute(\"data-path\");",
+            "  const currentAuthor = btn.getAttribute(\"data-author\") || \"\";",
+            "  if (!filePath) return;",
+            "  const input = prompt(`'${filePath}'의 저자(<meta name=\"author\">)를 입력하세요:`, currentAuthor);",
+            "  if (input === null) return;",
+            "  const nextAuthor = input.trim();",
+            "  if (nextAuthor === currentAuthor) return;",
+            "  const token = await ensureToken();",
+            "  if (!token) return;",
+            "  const { owner, repo } = getRepoInfo();",
+            "  const apiUrl = `https://api.github.com/repos/${owner}/${repo}/contents/${encodeRepoPath(filePath)}?ref=main`;",
+            "  btn.disabled = true;",
+            "  const origText = btn.textContent;",
+            "  btn.textContent = \"수정중...\";",
+            "  try {",
+            "    const res = await fetch(apiUrl, { headers: getHeaders(token) });",
+            "    if (!res.ok) {",
+            "      const errData = await res.json().catch(() => ({}));",
+            "      throw new Error(errData.message || `파일 조회 실패 (${res.status})`);",
+            "    }",
+            "    const data = await res.json();",
+            "    let html = decodeUtf8Base64(data.content);",
+            "    const escapedAuthor = nextAuthor.replace(/&/g, \"&amp;\").replace(/\"/g, \"&quot;\").replace(/</g, \"&lt;\").replace(/>/g, \"&gt;\");",
+            "    const authorMetaRegex = /<meta\\b[^>]*\\bname\\s*=\\s*[\"']author[\"'][^>]*>/i;",
+            "    if (authorMetaRegex.test(html)) {",
+            "      if (nextAuthor) {",
+            "        html = html.replace(authorMetaRegex, (tag) => {",
+            "          if (/\\bcontent\\s*=\\s*[\"'][^\"']*[\"']/i.test(tag)) {",
+            "            return tag.replace(/(\\bcontent\\s*=\\s*[\"'])[^\"']*([\"'])/i, `$1${escapedAuthor}$2`);",
+            "          }",
+            "          return tag.replace(/\\/?>$/, ` content=\"${escapedAuthor}\"$&`);",
+            "        });",
+            "      } else {",
+            "        html = html.replace(authorMetaRegex, \"\");",
+            "      }",
+            "    } else if (nextAuthor) {",
+            "      const newMetaTag = `  <meta name=\"author\" content=\"${escapedAuthor}\" />`;",
+            "      if (/<head[^>]*>/i.test(html)) {",
+            "        html = html.replace(/<head([^>]*)>/i, `<head$1>\\n${newMetaTag}`);",
+            "      } else {",
+            "        html = `${newMetaTag}\\n` + html;",
+            "      }",
+            "    }",
+            "    const putRes = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/${encodeRepoPath(filePath)}`, {",
+            "      method: \"PUT\",",
+            "      headers: getHeaders(token, true),",
+            "      body: JSON.stringify({",
+            "        message: `chore: update author meta in ${filePath}`,",
+            "        content: encodeUtf8Base64(html),",
+            "        sha: data.sha,",
+            "        branch: \"main\"",
+            "      })",
+            "    });",
+            "    if (!putRes.ok) {",
+            "      const errData = await putRes.json().catch(() => ({}));",
+            "      throw new Error(errData.message || `저자 저장 실패 (${putRes.status})`);",
+            "    }",
+            "    btn.setAttribute(\"data-author\", nextAuthor);",
+            "    const li = btn.closest(\"li\");",
+            "    if (li) {",
+            "      let badge = li.querySelector(\".author-badge\");",
+            "      if (!badge) {",
+            "        badge = document.createElement(\"span\");",
+            "        badge.className = \"author-badge\";",
+            "        const mainEl = li.querySelector(\".file-main\");",
+            "        if (mainEl) mainEl.appendChild(badge);",
+            "      }",
+            "      if (nextAuthor) {",
+            "        badge.textContent = `저자: ${nextAuthor}`;",
+            "        badge.classList.remove(\"empty\");",
+            "      } else {",
+            "        badge.textContent = \"저자 미지정\";",
+            "        badge.classList.add(\"empty\");",
+            "      }",
+            "    }",
+            "    alert(`'${filePath}'의 저자가 '${nextAuthor || \"미지정\"}'으로 변경되었습니다. Pages 재배포까지 잠시 기다려 주세요.`);",
+            "  } catch (err) {",
+            "    alert(`저자 변경 중 오류가 발생했습니다:\\n${err.message}`);",
             "  } finally {",
             "    btn.disabled = false;",
             "    btn.textContent = origText;",
@@ -540,6 +736,8 @@ jobs:
             "    btn.textContent = origText;",
             "  }",
             "}",
+            "initDetailsPersistence();",
+            "updateTodayRelativeTimes();",
             "</script>"
           ].join("\n");
 
@@ -573,7 +771,11 @@ jobs:
                 color: var(--text);
                 background: var(--bg);
               }
-              .container { padding: 35vh 0 50vh 0; }
+              .container {
+                max-width: 720px;
+                margin: 0 auto;
+                padding: 12px 0 50vh 0;
+              }
               .tabs-wrap {
                 position: fixed;
                 top: 0;
@@ -629,15 +831,37 @@ jobs:
                 color: var(--text);
                 background: var(--surface);
               }
-              .container {
-                max-width: 720px;
-                margin: 0 auto;
+              .page-header-row {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 12px;
+                margin-bottom: 18px;
+                flex-wrap: wrap;
               }
               h1 {
-                margin: 0 0 18px;
+                margin: 0;
                 font-size: 1.35rem;
                 font-weight: 700;
                 letter-spacing: -0.01em;
+              }
+              .bulk-actions {
+                display: inline-flex;
+                align-items: center;
+                gap: 6px;
+              }
+              .bulk-btn {
+                padding: 4px 10px;
+                border: 1px solid var(--border);
+                border-radius: 6px;
+                background: var(--surface);
+                color: var(--text);
+                font-size: 0.78rem;
+                font-weight: 500;
+                cursor: pointer;
+              }
+              .bulk-btn:hover {
+                background: #eef1f4;
               }
               ul {
                 list-style: none;
@@ -675,6 +899,20 @@ jobs:
                 font-size: 0.8rem;
                 color: var(--muted);
                 word-break: break-word;
+              }
+              .author-badge {
+                display: inline-flex;
+                align-items: center;
+                padding: 1px 7px;
+                border-radius: 999px;
+                background: var(--surface);
+                border: 1px solid var(--border);
+                color: var(--muted);
+                font-size: 0.74rem;
+                word-break: break-word;
+              }
+              .author-badge.empty {
+                opacity: 0.75;
               }
               .meta {
                 display: inline-flex;
@@ -811,6 +1049,7 @@ jobs:
                 .meta {
                   width: 100%;
                   justify-content: flex-end;
+                  flex-wrap: wrap;
                 }
                 .date {
                   margin-right: auto;
@@ -822,7 +1061,13 @@ jobs:
           <body>
             ${renderNav(activeKey)}
             <div class="container">
-              <h1>${escapeAttr(heading)}</h1>
+              <div class="page-header-row">
+                <h1>${escapeAttr(heading)}</h1>
+                <div class="bulk-actions">
+                  <button type="button" class="bulk-btn" onclick="setAllDetailsOpen(true)">모두 펼치기</button>
+                  <button type="button" class="bulk-btn" onclick="setAllDetailsOpen(false)">모두 접기</button>
+                </div>
+              </div>
               ${bodyHtml}
             </div>
             ${clientScript}
@@ -838,12 +1083,13 @@ jobs:
               .map((file) => {
                 const fullPath = path.join(colDir, file);
                 const mtime = getGitOrStatMtime(`col/${file}`, fullPath);
+                const metaInfo = readHtmlMeta(fullPath);
                 return {
                   name: file,
-                  pageTitle: getHtmlPageTitle(fullPath),
+                  pageTitle: metaInfo.pageTitle,
+                  author: metaInfo.author,
                   mtime,
-                  dayStr: formatKstDateOnly(mtime),
-                  timeStr: formatKst(mtime)
+                  dayStr: formatKstDateOnly(mtime)
                 };
               })
               .sort((a, b) => b.mtime - a.mtime);
@@ -867,15 +1113,17 @@ jobs:
                       href: f.name,
                       fileName: f.name,
                       pageTitle: f.pageTitle,
+                      author: f.author,
                       repoPath: `col/${f.name}`,
-                      timeStr: f.timeStr,
+                      mtime: f.mtime,
                       openInNewTab: false,
-                      allowTitleEdit: true
+                      allowTitleEdit: true,
+                      allowAuthorEdit: true
                     })
                   )
                   .join("\n");
 
-                return `<details${openAttr}>
+                return `<details data-details-key="col-date:${escapeAttr(dayStr)}"${openAttr}>
                   <summary>
                     <span class="summary-left">${escapeAttr(dayStr)}${todayBadge}</span>
                     <span class="summary-actions">
@@ -907,7 +1155,13 @@ jobs:
 
           function buildTreeIndex(
             dirName,
-            { allowRename = false, allowDirDelete = false, showPageTitle = false, allowTitleEdit = false } = {}
+            {
+              allowRename = false,
+              allowDirDelete = false,
+              showPageTitle = false,
+              allowTitleEdit = false,
+              allowAuthorEdit = false
+            } = {}
           ) {
             const targetDir = path.join(rootDir, dirName);
             if (!fs.existsSync(targetDir)) {
@@ -945,12 +1199,14 @@ jobs:
                   totalFiles += 1;
 
                   const posixRel = relPath.replace(/\\/g, "/");
+                  const metaInfo = showPageTitle || allowAuthorEdit ? readHtmlMeta(fullPath) : { pageTitle: "", author: "" };
                   structure.files.push({
                     name: entry.name,
-                    pageTitle: showPageTitle ? getHtmlPageTitle(fullPath) : "",
+                    pageTitle: showPageTitle ? metaInfo.pageTitle : "",
+                    author: allowAuthorEdit ? metaInfo.author : "",
                     path: posixRel,
                     repoPath: `${dirName}/${posixRel}`,
-                    timeStr: formatKst(mtime)
+                    mtime
                   });
                 }
               }
@@ -973,10 +1229,12 @@ jobs:
                       href: file.path,
                       fileName: file.name,
                       pageTitle: file.pageTitle,
+                      author: file.author,
                       repoPath: file.repoPath,
-                      timeStr: file.timeStr,
+                      mtime: file.mtime,
                       openInNewTab: true,
-                      allowTitleEdit
+                      allowTitleEdit,
+                      allowAuthorEdit
                     })
                   )
                   .join("\n")}\n</ul>`;
@@ -1002,7 +1260,7 @@ jobs:
                     ? `<button type="button" class="del-btn" data-dir-path="${escapeAttr(subRepoPath)}" data-dir-name="${escapeAttr(subDirName)}" onclick="deleteDirectory(event, this)" title="디렉토리 삭제">삭제</button>`
                     : "";
                   const actionsHtml = `<span class="summary-actions">${countBadgeHtml}${renameBtnHtml}${delDirBtnHtml}</span>`;
-                  html += `<details>
+                  html += `<details data-details-key="dir:${escapeAttr(subRepoPath)}">
             <summary>
               <span class="summary-left">${escapeAttr(subDirName)}</span>
               ${actionsHtml}
@@ -1035,13 +1293,15 @@ jobs:
             allowRename: true,
             allowDirDelete: true,
             showPageTitle: true,
-            allowTitleEdit: true
+            allowTitleEdit: true,
+            allowAuthorEdit: true
           });
           buildTreeIndex("co", {
             allowRename: true,
             allowDirDelete: false,
             showPageTitle: true,
-            allowTitleEdit: true
+            allowTitleEdit: true,
+            allowAuthorEdit: true
           });
           EOF
 
