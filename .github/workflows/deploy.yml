@@ -185,10 +185,13 @@ jobs:
               : "";
 
             return `<li>
-              <div class="row-left">
-                <div class="file-main">
-                  <a href="${escapeAttr(href)}"${targetAttr}>${escapeAttr(baseName)}</a>
-                  ${subtitleHtml}
+              <div class="row-content">
+                <div class="file-top-row">
+                  <div class="file-main">
+                    <a href="${escapeAttr(href)}"${targetAttr}>${escapeAttr(baseName)}</a>
+                    ${subtitleHtml}
+                  </div>
+                  <span class="date" data-mtime="${mtime.getTime()}" data-day="${escapeAttr(dayStr)}">${escapeAttr(displayTime)}</span>
                 </div>
                 <div class="action-row">
                   <div class="action-group">
@@ -200,9 +203,6 @@ jobs:
                   ${authorHtml}
                 </div>
               </div>
-              <div class="row-right">
-                <span class="date" data-mtime="${mtime.getTime()}" data-day="${escapeAttr(dayStr)}">${escapeAttr(displayTime)}</span>
-              </div>
             </li>`;
           }
 
@@ -211,7 +211,7 @@ jobs:
             '  <form method="dialog" id="ui-modal-form" class="ui-dialog-form">',
             '    <p id="ui-modal-message" class="ui-dialog-message"></p>',
             '    <input id="ui-modal-input" class="ui-dialog-input" type="text" autocomplete="off" />',
-            '    <div id="ui-modal-actions-scroll" class="ui-dialog-actions-scroll" title="가로로 밀어서 왼쪽으로 이동">',
+            '    <div id="ui-modal-actions-scroll" class="ui-dialog-actions-scroll" title="가로로 스크롤해 왼쪽으로 이동">',
             '      <div class="ui-dialog-actions-track">',
             '        <div class="ui-dialog-actions">',
             '          <button type="button" id="ui-modal-cancel" class="ui-dialog-btn">취소</button>',
@@ -238,11 +238,11 @@ jobs:
             "  const okBtn = document.getElementById(\"ui-modal-ok\");",
             "  return { dialog, form, messageEl, inputEl, actionsScrollEl, cancelBtn, okBtn };",
             "}",
-            "function alignDialogActionsRight() {",
+            "function resetDialogActionsScroll() {",
             "  const { actionsScrollEl } = getModalElements();",
             "  if (!actionsScrollEl) return;",
             "  requestAnimationFrame(() => {",
-            "    actionsScrollEl.scrollLeft = Math.max(0, actionsScrollEl.scrollWidth - actionsScrollEl.clientWidth);",
+            "    actionsScrollEl.scrollLeft = 0;",
             "  });",
             "}",
             "function initDialogSystem() {",
@@ -305,17 +305,17 @@ jobs:
             "      }",
             "    };",
             "    dialog.showModal();",
-            "    alignDialogActionsRight();",
+            "    resetDialogActionsScroll();",
             "    if (mode === \"prompt\") {",
             "      setTimeout(() => {",
             "        inputEl.focus({ preventScroll: true });",
             "        inputEl.select();",
-            "        alignDialogActionsRight();",
+            "        resetDialogActionsScroll();",
             "      }, 0);",
             "    } else {",
             "      setTimeout(() => {",
             "        okBtn.focus({ preventScroll: true });",
-            "        alignDialogActionsRight();",
+            "        resetDialogActionsScroll();",
             "      }, 0);",
             "    }",
             "  });",
@@ -1006,22 +1006,28 @@ jobs:
               }
               .file-list li {
                 display: flex;
-                align-items: center;
-                justify-content: space-between;
-                gap: 10px;
+                align-items: stretch;
                 padding: 7px 4px;
                 border-bottom: 1px solid #eef1f4;
               }
               .file-list li:last-child {
                 border-bottom: none;
               }
-              .row-left {
+              .row-content {
                 display: flex;
                 flex-direction: column;
                 align-items: stretch;
                 gap: 5px;
+                width: 100%;
                 min-width: 0;
-                flex: 1 1 auto;
+              }
+              .file-top-row {
+                display: flex;
+                align-items: flex-start;
+                justify-content: space-between;
+                gap: 8px;
+                width: 100%;
+                min-width: 0;
               }
               .file-main {
                 display: flex;
@@ -1029,7 +1035,7 @@ jobs:
                 align-items: flex-start;
                 gap: 2px;
                 min-width: 0;
-                flex: 0 0 auto;
+                flex: 1 1 auto;
               }
               .file-list a {
                 color: var(--accent);
@@ -1060,16 +1066,8 @@ jobs:
                 align-items: center;
                 gap: 4px;
                 flex-wrap: wrap;
-                flex: 1 1 auto;
+                flex: 0 1 auto;
                 min-width: 0;
-              }
-              .row-right {
-                display: inline-flex;
-                align-items: center;
-                justify-content: flex-end;
-                gap: 6px;
-                flex-shrink: 0;
-                margin-left: auto;
               }
               .author-badge {
                 display: inline-flex;
@@ -1096,6 +1094,8 @@ jobs:
                 color: var(--muted);
                 font-variant-numeric: tabular-nums;
                 white-space: nowrap;
+                flex-shrink: 0;
+                margin-left: auto;
               }
               .count-badge {
                 display: inline-flex;
@@ -1250,14 +1250,13 @@ jobs:
               }
               .ui-dialog-actions-track {
                 display: flex;
-                min-width: calc(100% + 140px);
+                width: calc(200% - 130px);
                 align-items: center;
               }
               .ui-dialog-actions {
                 display: inline-flex;
-                justify-content: flex-end;
                 gap: 8px;
-                margin-left: auto;
+                margin-left: calc(100% - 130px);
                 flex-shrink: 0;
               }
               .ui-dialog-btn {
@@ -1297,11 +1296,13 @@ jobs:
                 .tabs { padding: 0 10px; }
                 h1 { font-size: 1.2rem; }
                 .file-list li {
-                  gap: 6px;
                   padding: 6px 2px;
                 }
-                .row-left {
+                .row-content {
                   gap: 4px;
+                }
+                .file-top-row {
+                  gap: 6px;
                 }
                 .file-main {
                   gap: 2px;
@@ -1311,9 +1312,6 @@ jobs:
                 }
                 .action-row {
                   gap: 6px;
-                }
-                .row-right {
-                  gap: 4px;
                 }
                 .author-badge {
                   padding: 1px 5px;
