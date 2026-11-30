@@ -170,7 +170,7 @@ jobs:
               ? `<span class="page-title">${escapeAttr(pageTitle)}</span>`
               : "";
             const authorHtml = author
-              ? `<span class="author-badge">${escapeAttr(author)}</span>`
+              ? `<span class="author-badge" title="${escapeAttr(author)}">${escapeAttr(author)}</span>`
               : "";
 
             const dayStr = formatKstDateOnly(mtime);
@@ -211,9 +211,13 @@ jobs:
             '  <form method="dialog" id="ui-modal-form" class="ui-dialog-form">',
             '    <p id="ui-modal-message" class="ui-dialog-message"></p>',
             '    <input id="ui-modal-input" class="ui-dialog-input" type="text" autocomplete="off" />',
-            '    <div class="ui-dialog-actions">',
-            '      <button type="button" id="ui-modal-cancel" class="ui-dialog-btn">취소</button>',
-            '      <button type="submit" id="ui-modal-ok" class="ui-dialog-btn primary">확인</button>',
+            '    <div id="ui-modal-actions-scroll" class="ui-dialog-actions-scroll" title="가로로 밀어서 왼쪽으로 이동">',
+            '      <div class="ui-dialog-actions-track">',
+            '        <div class="ui-dialog-actions">',
+            '          <button type="button" id="ui-modal-cancel" class="ui-dialog-btn">취소</button>',
+            '          <button type="submit" id="ui-modal-ok" class="ui-dialog-btn primary">확인</button>',
+            '        </div>',
+            '      </div>',
             '    </div>',
             '  </form>',
             '</dialog>'
@@ -229,9 +233,17 @@ jobs:
             "  const form = document.getElementById(\"ui-modal-form\");",
             "  const messageEl = document.getElementById(\"ui-modal-message\");",
             "  const inputEl = document.getElementById(\"ui-modal-input\");",
+            "  const actionsScrollEl = document.getElementById(\"ui-modal-actions-scroll\");",
             "  const cancelBtn = document.getElementById(\"ui-modal-cancel\");",
             "  const okBtn = document.getElementById(\"ui-modal-ok\");",
-            "  return { dialog, form, messageEl, inputEl, cancelBtn, okBtn };",
+            "  return { dialog, form, messageEl, inputEl, actionsScrollEl, cancelBtn, okBtn };",
+            "}",
+            "function alignDialogActionsRight() {",
+            "  const { actionsScrollEl } = getModalElements();",
+            "  if (!actionsScrollEl) return;",
+            "  requestAnimationFrame(() => {",
+            "    actionsScrollEl.scrollLeft = Math.max(0, actionsScrollEl.scrollWidth - actionsScrollEl.clientWidth);",
+            "  });",
             "}",
             "function initDialogSystem() {",
             "  const { dialog, form, cancelBtn } = getModalElements();",
@@ -293,13 +305,18 @@ jobs:
             "      }",
             "    };",
             "    dialog.showModal();",
+            "    alignDialogActionsRight();",
             "    if (mode === \"prompt\") {",
             "      setTimeout(() => {",
-            "        inputEl.focus();",
+            "        inputEl.focus({ preventScroll: true });",
             "        inputEl.select();",
+            "        alignDialogActionsRight();",
             "      }, 0);",
             "    } else {",
-            "      setTimeout(() => okBtn.focus(), 0);",
+            "      setTimeout(() => {",
+            "        okBtn.focus({ preventScroll: true });",
+            "        alignDialogActionsRight();",
+            "      }, 0);",
             "    }",
             "  });",
             "}",
@@ -586,7 +603,10 @@ jobs:
             "          badge.className = \"author-badge\";",
             "          actionRow.appendChild(badge);",
             "        }",
-            "        if (badge) badge.textContent = nextAuthor;",
+            "        if (badge) {",
+            "          badge.textContent = nextAuthor;",
+            "          badge.title = nextAuthor;",
+            "        }",
             "      } else if (badge) {",
             "        badge.remove();",
             "      }",
@@ -1040,7 +1060,8 @@ jobs:
                 align-items: center;
                 gap: 4px;
                 flex-wrap: wrap;
-                flex-shrink: 0;
+                flex: 1 1 auto;
+                min-width: 0;
               }
               .row-right {
                 display: inline-flex;
@@ -1053,14 +1074,20 @@ jobs:
               .author-badge {
                 display: inline-flex;
                 align-items: center;
-                padding: 1px 7px;
-                border-radius: 999px;
-                background: var(--surface);
+                padding: 1px 6px;
+                border-radius: 5px;
+                background: transparent;
                 border: 1px solid var(--border);
                 color: var(--muted);
-                font-size: 0.73rem;
+                font-size: 0.72rem;
+                font-weight: 500;
                 line-height: 1.3;
                 white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                max-width: 150px;
+                flex: 0 1 auto;
+                min-width: 0;
                 margin-left: auto;
               }
               .date {
@@ -1213,11 +1240,25 @@ jobs:
                 outline: 2px solid var(--accent-bg);
                 border-color: var(--accent);
               }
-              .ui-dialog-actions {
+              .ui-dialog-actions-scroll {
+                width: 100%;
+                overflow-x: auto;
+                overflow-y: hidden;
+                scrollbar-width: thin;
+                -webkit-overflow-scrolling: touch;
+                padding-bottom: 2px;
+              }
+              .ui-dialog-actions-track {
                 display: flex;
+                min-width: calc(100% + 140px);
+                align-items: center;
+              }
+              .ui-dialog-actions {
+                display: inline-flex;
                 justify-content: flex-end;
                 gap: 8px;
-                margin-top: 2px;
+                margin-left: auto;
+                flex-shrink: 0;
               }
               .ui-dialog-btn {
                 display: inline-flex;
@@ -1232,6 +1273,7 @@ jobs:
                 font-size: 0.84rem;
                 font-weight: 600;
                 cursor: pointer;
+                white-space: nowrap;
               }
               .ui-dialog-btn:hover {
                 background: #eef1f4;
@@ -1276,6 +1318,7 @@ jobs:
                 .author-badge {
                   padding: 1px 5px;
                   font-size: 0.7rem;
+                  max-width: 88px;
                 }
                 .date {
                   font-size: 0.73rem;
