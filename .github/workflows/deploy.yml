@@ -883,17 +883,19 @@ jobs:
               }
               .row-left {
                 display: flex;
-                align-items: center;
-                gap: 6px 8px;
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 4px;
                 min-width: 0;
                 flex: 1 1 auto;
-                flex-wrap: wrap;
               }
               .file-main {
-                display: inline-flex;
-                align-items: baseline;
-                gap: 6px;
+                display: flex;
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 2px;
                 min-width: 0;
+                flex: 0 0 auto;
               }
               .file-list a {
                 color: var(--accent);
@@ -905,7 +907,9 @@ jobs:
                 text-decoration: underline;
               }
               .page-title {
+                display: block;
                 font-size: 0.78rem;
+                line-height: 1.35;
                 color: var(--muted);
                 word-break: break-word;
               }
@@ -913,6 +917,7 @@ jobs:
                 display: inline-flex;
                 align-items: center;
                 gap: 4px;
+                flex-wrap: wrap;
                 flex-shrink: 0;
               }
               .row-right {
@@ -1054,10 +1059,10 @@ jobs:
                   padding: 6px 2px;
                 }
                 .row-left {
-                  gap: 4px 6px;
+                  gap: 4px;
                 }
                 .file-main {
-                  gap: 4px;
+                  gap: 2px;
                 }
                 .page-title {
                   font-size: 0.74rem;
