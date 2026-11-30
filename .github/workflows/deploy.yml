@@ -190,15 +190,17 @@ jobs:
                   <a href="${escapeAttr(href)}"${targetAttr}>${escapeAttr(baseName)}</a>
                   ${subtitleHtml}
                 </div>
-                <div class="action-group">
-                  ${titleBtnHtml}
-                  ${authorBtnHtml}
-                  <button type="button" class="rename-file-btn" data-path="${escapeAttr(repoPath)}" data-file="${escapeAttr(fileName)}" onclick="renameHtmlFile(this)" title="파일명 변경">파일명</button>
-                  <button type="button" class="del-btn" data-path="${escapeAttr(repoPath)}" onclick="deleteHtmlFile(this)" title="GitHub에서 삭제">삭제</button>
+                <div class="action-row">
+                  <div class="action-group">
+                    ${titleBtnHtml}
+                    ${authorBtnHtml}
+                    <button type="button" class="rename-file-btn" data-path="${escapeAttr(repoPath)}" data-file="${escapeAttr(fileName)}" onclick="renameHtmlFile(this)" title="파일명 변경">파일명</button>
+                    <button type="button" class="del-btn" data-path="${escapeAttr(repoPath)}" onclick="deleteHtmlFile(this)" title="GitHub에서 삭제">삭제</button>
+                  </div>
+                  ${authorHtml}
                 </div>
               </div>
               <div class="row-right">
-                ${authorHtml}
                 <span class="date" data-mtime="${mtime.getTime()}" data-day="${escapeAttr(dayStr)}">${escapeAttr(displayTime)}</span>
               </div>
             </li>`;
@@ -472,12 +474,12 @@ jobs:
             "    const li = btn.closest(\"li\");",
             "    if (li) {",
             "      let badge = li.querySelector(\".author-badge\");",
-            "      const rightEl = li.querySelector(\".row-right\");",
+            "      const actionRow = li.querySelector(\".action-row\");",
             "      if (nextAuthor) {",
-            "        if (!badge && rightEl) {",
+            "        if (!badge && actionRow) {",
             "          badge = document.createElement(\"span\");",
             "          badge.className = \"author-badge\";",
-            "          rightEl.insertBefore(badge, rightEl.firstChild);",
+            "          actionRow.appendChild(badge);",
             "        }",
             "        if (badge) badge.textContent = nextAuthor;",
             "      } else if (badge) {",
@@ -884,8 +886,8 @@ jobs:
               .row-left {
                 display: flex;
                 flex-direction: column;
-                align-items: flex-start;
-                gap: 4px;
+                align-items: stretch;
+                gap: 5px;
                 min-width: 0;
                 flex: 1 1 auto;
               }
@@ -913,6 +915,14 @@ jobs:
                 color: var(--muted);
                 word-break: break-word;
               }
+              .action-row {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 8px;
+                width: 100%;
+                min-width: 0;
+              }
               .action-group {
                 display: inline-flex;
                 align-items: center;
@@ -939,6 +949,7 @@ jobs:
                 font-size: 0.73rem;
                 line-height: 1.3;
                 white-space: nowrap;
+                margin-left: auto;
               }
               .date {
                 font-size: 0.78rem;
@@ -1066,6 +1077,9 @@ jobs:
                 }
                 .page-title {
                   font-size: 0.74rem;
+                }
+                .action-row {
+                  gap: 6px;
                 }
                 .row-right {
                   gap: 4px;
