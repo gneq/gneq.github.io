@@ -206,10 +206,112 @@ jobs:
             </li>`;
           }
 
+          const dialogMarkup = [
+            '<dialog id="ui-modal-dialog" class="ui-dialog">',
+            '  <form method="dialog" id="ui-modal-form" class="ui-dialog-form">',
+            '    <p id="ui-modal-message" class="ui-dialog-message"></p>',
+            '    <input id="ui-modal-input" class="ui-dialog-input" type="text" autocomplete="off" />',
+            '    <div class="ui-dialog-actions">',
+            '      <button type="button" id="ui-modal-cancel" class="ui-dialog-btn">취소</button>',
+            '      <button type="submit" id="ui-modal-ok" class="ui-dialog-btn primary">확인</button>',
+            '    </div>',
+            '  </form>',
+            '</dialog>'
+          ].join("\n");
+
           const clientScript = [
             "<script>",
             'const TOKEN_KEY = "gh_pages_delete_token";',
             'const DETAILS_STATE_PREFIX = "gh_pages_details_state:";',
+            "let activeDialogResolver = null;",
+            "function getModalElements() {",
+            "  const dialog = document.getElementById(\"ui-modal-dialog\");",
+            "  const form = document.getElementById(\"ui-modal-form\");",
+            "  const messageEl = document.getElementById(\"ui-modal-message\");",
+            "  const inputEl = document.getElementById(\"ui-modal-input\");",
+            "  const cancelBtn = document.getElementById(\"ui-modal-cancel\");",
+            "  const okBtn = document.getElementById(\"ui-modal-ok\");",
+            "  return { dialog, form, messageEl, inputEl, cancelBtn, okBtn };",
+            "}",
+            "function initDialogSystem() {",
+            "  const { dialog, form, cancelBtn } = getModalElements();",
+            "  if (!dialog || !form || !cancelBtn) return;",
+            "  cancelBtn.addEventListener(\"click\", () => {",
+            "    dialog.close(\"cancel\");",
+            "  });",
+            "  dialog.addEventListener(\"click\", (e) => {",
+            "    if (e.target === dialog) {",
+            "      dialog.close(\"cancel\");",
+            "    }",
+            "  });",
+            "  dialog.addEventListener(\"close\", () => {",
+            "    const resolve = activeDialogResolver;",
+            "    activeDialogResolver = null;",
+            "    if (resolve) resolve(dialog.returnValue);",
+            "  });",
+            "}",
+            "function runModal({ mode, message, defaultValue = \"\", okText = \"확인\", cancelText = \"취소\", danger = false, inputType = \"text\", placeholder = \"\" }) {",
+            "  const { dialog, form, messageEl, inputEl, cancelBtn, okBtn } = getModalElements();",
+            "  if (!dialog || typeof dialog.showModal !== \"function\") {",
+            "    if (mode === \"prompt\") return Promise.resolve(window.prompt(message, defaultValue));",
+            "    if (mode === \"confirm\") return Promise.resolve(window.confirm(message));",
+            "    window.alert(message);",
+            "    return Promise.resolve(true);",
+            "  }",
+            "  if (activeDialogResolver) {",
+            "    const prev = activeDialogResolver;",
+            "    activeDialogResolver = null;",
+            "    prev(\"cancel\");",
+            "    if (dialog.open) dialog.close(\"cancel\");",
+            "  }",
+            "  messageEl.textContent = message;",
+            "  okBtn.textContent = okText;",
+            "  okBtn.classList.toggle(\"danger\", Boolean(danger));",
+            "  cancelBtn.textContent = cancelText;",
+            "  cancelBtn.style.display = mode === \"alert\" ? \"none\" : \"inline-flex\";",
+            "  if (mode === \"prompt\") {",
+            "    inputEl.style.display = \"block\";",
+            "    inputEl.type = inputType;",
+            "    inputEl.placeholder = placeholder;",
+            "    inputEl.value = defaultValue;",
+            "  } else {",
+            "    inputEl.style.display = \"none\";",
+            "    inputEl.value = \"\";",
+            "  }",
+            "  form.onsubmit = (e) => {",
+            "    e.preventDefault();",
+            "    dialog.close(\"confirm\");",
+            "  };",
+            "  return new Promise((resolve) => {",
+            "    activeDialogResolver = (returnValue) => {",
+            "      if (mode === \"prompt\") {",
+            "        resolve(returnValue === \"confirm\" ? inputEl.value : null);",
+            "      } else if (mode === \"confirm\") {",
+            "        resolve(returnValue === \"confirm\");",
+            "      } else {",
+            "        resolve(true);",
+            "      }",
+            "    };",
+            "    dialog.showModal();",
+            "    if (mode === \"prompt\") {",
+            "      setTimeout(() => {",
+            "        inputEl.focus();",
+            "        inputEl.select();",
+            "      }, 0);",
+            "    } else {",
+            "      setTimeout(() => okBtn.focus(), 0);",
+            "    }",
+            "  });",
+            "}",
+            "function openPromptDialog(message, defaultValue = \"\", options = {}) {",
+            "  return runModal({ mode: \"prompt\", message, defaultValue, ...options });",
+            "}",
+            "function openConfirmDialog(message, options = {}) {",
+            "  return runModal({ mode: \"confirm\", message, ...options });",
+            "}",
+            "function openAlertDialog(message, options = {}) {",
+            "  return runModal({ mode: \"alert\", message, okText: \"확인\", ...options });",
+            "}",
             "function getRepoInfo() {",
             "  const hostParts = window.location.hostname.split(\".\");",
             "  const owner = hostParts[0] || \"\";",
@@ -319,27 +421,30 @@ jobs:
             "  });",
             "  writeSavedDetailsMap(currentMap);",
             "}",
-            "function manageToken() {",
+            "async function manageToken() {",
             "  const current = localStorage.getItem(TOKEN_KEY) || \"\";",
-            "  const next = prompt(",
+            "  const next = await openPromptDialog(",
             "    \"GitHub Fine-grained PAT를 입력하세요 (빈 값 입력 시 삭제):\",",
-            "    current",
+            "    current,",
+            "    { inputType: \"password\", placeholder: \"github_pat_...\" }",
             "  );",
             "  if (next === null) return;",
             "  const trimmed = next.trim();",
             "  if (!trimmed) {",
             "    localStorage.removeItem(TOKEN_KEY);",
-            "    alert(\"저장된 토큰을 삭제했습니다.\");",
+            "    await openAlertDialog(\"저장된 토큰을 삭제했습니다.\");",
             "  } else {",
             "    localStorage.setItem(TOKEN_KEY, trimmed);",
-            "    alert(\"토큰이 브라우저 localStorage에 저장되었습니다.\");",
+            "    await openAlertDialog(\"토큰이 브라우저 localStorage에 저장되었습니다.\");",
             "  }",
             "}",
             "async function ensureToken() {",
             "  let token = localStorage.getItem(TOKEN_KEY);",
             "  if (!token) {",
-            "    const input = prompt(",
-            "      \"파일/디렉토리 변경을 위해 GitHub PAT(Contents: Read and write 권한)를 입력하세요:\"",
+            "    const input = await openPromptDialog(",
+            "      \"파일/디렉토리 변경을 위해 GitHub PAT(Contents: Read and write 권한)를 입력하세요:\",",
+            "      \"\",",
+            "      { inputType: \"password\", placeholder: \"github_pat_...\" }",
             "    );",
             "    if (!input || !input.trim()) return null;",
             "    token = input.trim();",
@@ -351,7 +456,7 @@ jobs:
             "  const filePath = btn.getAttribute(\"data-path\");",
             "  const currentTitle = btn.getAttribute(\"data-title\") || \"\";",
             "  if (!filePath) return;",
-            "  const input = prompt(`'${filePath}'의 새 페이지 제목(<title>)을 입력하세요:`, currentTitle);",
+            "  const input = await openPromptDialog(`'${filePath}'의 새 페이지 제목(<title>)을 입력하세요:`, currentTitle);",
             "  if (input === null) return;",
             "  const nextTitle = input.trim();",
             "  if (!nextTitle || nextTitle === currentTitle) return;",
@@ -404,9 +509,9 @@ jobs:
             "      }",
             "      sub.textContent = nextTitle;",
             "    }",
-            "    alert(`'${filePath}'의 제목이 '${nextTitle}'(으)로 변경되었습니다. Pages 재배포까지 잠시 기다려 주세요.`);",
+            "    await openAlertDialog(`'${filePath}'의 제목이 '${nextTitle}'(으)로 변경되었습니다. Pages 재배포까지 잠시 기다려 주세요.`);",
             "  } catch (err) {",
-            "    alert(`제목 변경 중 오류가 발생했습니다:\\n${err.message}`);",
+            "    await openAlertDialog(`제목 변경 중 오류가 발생했습니다:\\n${err.message}`);",
             "  } finally {",
             "    btn.disabled = false;",
             "    btn.textContent = origText;",
@@ -416,7 +521,7 @@ jobs:
             "  const filePath = btn.getAttribute(\"data-path\");",
             "  const currentAuthor = btn.getAttribute(\"data-author\") || \"\";",
             "  if (!filePath) return;",
-            "  const input = prompt(`'${filePath}'의 저자(<meta name=\"author\">)를 입력하세요:`, currentAuthor);",
+            "  const input = await openPromptDialog(`'${filePath}'의 저자(<meta name=\"author\">)를 입력하세요:`, currentAuthor);",
             "  if (input === null) return;",
             "  const nextAuthor = input.trim();",
             "  if (nextAuthor === currentAuthor) return;",
@@ -486,9 +591,9 @@ jobs:
             "        badge.remove();",
             "      }",
             "    }",
-            "    alert(`'${filePath}'의 저자가 '${nextAuthor || \"삭제됨\"}'으로 변경되었습니다. Pages 재배포까지 잠시 기다려 주세요.`);",
+            "    await openAlertDialog(`'${filePath}'의 저자가 '${nextAuthor || \"삭제됨\"}'으로 변경되었습니다. Pages 재배포까지 잠시 기다려 주세요.`);",
             "  } catch (err) {",
-            "    alert(`저자 변경 중 오류가 발생했습니다:\\n${err.message}`);",
+            "    await openAlertDialog(`저자 변경 중 오류가 발생했습니다:\\n${err.message}`);",
             "  } finally {",
             "    btn.disabled = false;",
             "    btn.textContent = origText;",
@@ -499,7 +604,7 @@ jobs:
             "  const oldFileName = btn.getAttribute(\"data-file\");",
             "  if (!oldPath || !oldFileName) return;",
             "  const currentBase = oldFileName.replace(/\\.html$/i, \"\");",
-            "  const input = prompt(`'${currentBase}'의 새 파일명을 입력하세요 (.html 자동 추가):`, currentBase);",
+            "  const input = await openPromptDialog(`'${currentBase}'의 새 파일명을 입력하세요 (.html 자동 추가):`, currentBase);",
             "  if (input === null) return;",
             "  let nextBase = input.trim();",
             "  if (!nextBase) return;",
@@ -507,14 +612,14 @@ jobs:
             "    nextBase = nextBase.slice(0, -5);",
             "  }",
             "  if (!nextBase || nextBase.includes(\"/\") || nextBase.includes(\"\\\\\")) {",
-            "    alert(\"유효하지 않은 파일명입니다.\");",
+            "    await openAlertDialog(\"유효하지 않은 파일명입니다.\");",
             "    return;",
             "  }",
             "  const nextFileName = `${nextBase}.html`;",
             "  if (nextFileName === oldFileName) return;",
             "  const parentDir = oldPath.includes(\"/\") ? oldPath.slice(0, oldPath.lastIndexOf(\"/\")) : \"\";",
             "  const newPath = parentDir ? `${parentDir}/${nextFileName}` : nextFileName;",
-            "  const ok = confirm(`파일명을 변경할까요?\\n${oldPath} → ${newPath}`);",
+            "  const ok = await openConfirmDialog(`파일명을 변경할까요?\\n${oldPath} → ${newPath}`);",
             "  if (!ok) return;",
             "  const token = await ensureToken();",
             "  if (!token) return;",
@@ -558,9 +663,9 @@ jobs:
             "      const errData = await delRes.json().catch(() => ({}));",
             "      throw new Error(errData.message || `기존 파일 삭제 실패 (${delRes.status})`);",
             "    }",
-            "    alert(`'${oldPath}' → '${newPath}' 변경이 완료되었습니다. Pages 재배포까지 잠시 기다려 주세요.`);",
+            "    await openAlertDialog(`'${oldPath}' → '${newPath}' 변경이 완료되었습니다. Pages 재배포까지 잠시 기다려 주세요.`);",
             "  } catch (err) {",
-            "    alert(`파일명 변경 중 오류가 발생했습니다:\\n${err.message}`);",
+            "    await openAlertDialog(`파일명 변경 중 오류가 발생했습니다:\\n${err.message}`);",
             "    btn.disabled = false;",
             "    btn.textContent = origText;",
             "  }",
@@ -568,7 +673,10 @@ jobs:
             "async function deleteHtmlFile(btn) {",
             "  const filePath = btn.getAttribute(\"data-path\");",
             "  if (!filePath) return;",
-            "  const ok = confirm(`정말로 GitHub에서 '${filePath}' 파일을 삭제할까요?\\n삭제 커밋이 main 브랜치에 반영됩니다.`);",
+            "  const ok = await openConfirmDialog(",
+            "    `정말로 GitHub에서 '${filePath}' 파일을 삭제할까요?\\n삭제 커밋이 main 브랜치에 반영됩니다.`,",
+            "    { okText: \"삭제\", danger: true }",
+            "  );",
             "  if (!ok) return;",
             "  const token = await ensureToken();",
             "  if (!token) return;",
@@ -599,9 +707,9 @@ jobs:
             "    }",
             "    const li = btn.closest(\"li\");",
             "    if (li) li.remove();",
-            "    alert(`'${filePath}' 삭제가 완료되었습니다. Pages 재배포까지 잠시 기다려 주세요.`);",
+            "    await openAlertDialog(`'${filePath}' 삭제가 완료되었습니다. Pages 재배포까지 잠시 기다려 주세요.`);",
             "  } catch (err) {",
-            "    alert(`삭제 중 오류가 발생했습니다:\\n${err.message}`);",
+            "    await openAlertDialog(`삭제 중 오류가 발생했습니다:\\n${err.message}`);",
             "    btn.disabled = false;",
             "    btn.textContent = origText;",
             "  }",
@@ -632,7 +740,10 @@ jobs:
             "  const dirPath = btn.getAttribute(\"data-dir-path\");",
             "  const dirName = btn.getAttribute(\"data-dir-name\");",
             "  if (!dirPath) return;",
-            "  const ok = confirm(`정말로 '${dirName || dirPath}' 디렉토리와 내부의 모든 파일을 GitHub에서 삭제할까요?\\n삭제 커밋이 main 브랜치에 반영됩니다.`);",
+            "  const ok = await openConfirmDialog(",
+            "    `정말로 '${dirName || dirPath}' 디렉토리와 내부의 모든 파일을 GitHub에서 삭제할까요?\\n삭제 커밋이 main 브랜치에 반영됩니다.`,",
+            "    { okText: \"삭제\", danger: true }",
+            "  );",
             "  if (!ok) return;",
             "  const token = await ensureToken();",
             "  if (!token) return;",
@@ -659,9 +770,9 @@ jobs:
             "    }",
             "    const detailsEl = btn.closest(\"details\");",
             "    if (detailsEl) detailsEl.remove();",
-            "    alert(`'${dirPath}' 디렉토리 삭제가 완료되었습니다. Pages 재배포까지 잠시 기다려 주세요.`);",
+            "    await openAlertDialog(`'${dirPath}' 디렉토리 삭제가 완료되었습니다. Pages 재배포까지 잠시 기다려 주세요.`);",
             "  } catch (err) {",
-            "    alert(`디렉토리 삭제 중 오류가 발생했습니다:\\n${err.message}`);",
+            "    await openAlertDialog(`디렉토리 삭제 중 오류가 발생했습니다:\\n${err.message}`);",
             "    btn.disabled = false;",
             "    btn.textContent = origText;",
             "  }",
@@ -672,17 +783,17 @@ jobs:
             "  const oldDirPath = btn.getAttribute(\"data-dir-path\");",
             "  const oldDirName = btn.getAttribute(\"data-dir-name\");",
             "  if (!oldDirPath || !oldDirName) return;",
-            "  const input = prompt(`'${oldDirName}' 디렉토리의 새 이름을 입력하세요:`, oldDirName);",
+            "  const input = await openPromptDialog(`'${oldDirName}' 디렉토리의 새 이름을 입력하세요:`, oldDirName);",
             "  if (input === null) return;",
             "  const nextName = input.trim();",
             "  if (!nextName || nextName === oldDirName) return;",
             "  if (nextName.includes(\"/\") || nextName.includes(\"\\\\\")) {",
-            "    alert(\"디렉토리 이름에는 슬래시(/, \\\\)를 포함할 수 없습니다.\");",
+            "    await openAlertDialog(\"디렉토리 이름에는 슬래시(/, \\\\)를 포함할 수 없습니다.\");",
             "    return;",
             "  }",
             "  const parentPath = oldDirPath.includes(\"/\") ? oldDirPath.slice(0, oldDirPath.lastIndexOf(\"/\")) : \"\";",
             "  const newDirPath = parentPath ? `${parentPath}/${nextName}` : nextName;",
-            "  const ok = confirm(`디렉토리 이름을 변경할까요?\\n${oldDirPath} → ${newDirPath}`);",
+            "  const ok = await openConfirmDialog(`디렉토리 이름을 변경할까요?\\n${oldDirPath} → ${newDirPath}`);",
             "  if (!ok) return;",
             "  const token = await ensureToken();",
             "  if (!token) return;",
@@ -733,13 +844,14 @@ jobs:
             "        throw new Error(errData.message || `기존 파일 삭제 실패 (${f.path})`);",
             "      }",
             "    }",
-            "    alert(`'${oldDirPath}' → '${newDirPath}' 이름 변경이 완료되었습니다. Pages 재배포까지 잠시 기다려 주세요.`);",
+            "    await openAlertDialog(`'${oldDirPath}' → '${newDirPath}' 이름 변경이 완료되었습니다. Pages 재배포까지 잠시 기다려 주세요.`);",
             "  } catch (err) {",
-            "    alert(`이름 변경 중 오류가 발생했습니다:\\n${err.message}`);",
+            "    await openAlertDialog(`이름 변경 중 오류가 발생했습니다:\\n${err.message}`);",
             "    btn.disabled = false;",
             "    btn.textContent = origText;",
             "  }",
             "}",
+            "initDialogSystem();",
             "initDetailsPersistence();",
             "updateTodayRelativeTimes();",
             "</script>"
@@ -1060,6 +1172,83 @@ jobs:
                 padding: 4px 12px 8px 16px;
                 border-top: 1px solid #e5e9ee;
               }
+              dialog.ui-dialog {
+                width: min(420px, calc(100vw - 24px));
+                margin: auto;
+                padding: 0;
+                border: 1px solid var(--border);
+                border-radius: 12px;
+                background: var(--bg);
+                color: var(--text);
+                box-shadow: 0 12px 32px rgba(31, 35, 40, 0.18);
+              }
+              dialog.ui-dialog::backdrop {
+                background: rgba(31, 35, 40, 0.45);
+                backdrop-filter: blur(2px);
+              }
+              .ui-dialog-form {
+                display: flex;
+                flex-direction: column;
+                gap: 12px;
+                padding: 18px;
+              }
+              .ui-dialog-message {
+                margin: 0;
+                font-size: 0.92rem;
+                line-height: 1.5;
+                white-space: pre-line;
+                word-break: break-word;
+              }
+              .ui-dialog-input {
+                width: 100%;
+                padding: 8px 10px;
+                border: 1px solid var(--border);
+                border-radius: 8px;
+                font-family: inherit;
+                font-size: 0.9rem;
+                color: var(--text);
+                background: var(--bg);
+              }
+              .ui-dialog-input:focus {
+                outline: 2px solid var(--accent-bg);
+                border-color: var(--accent);
+              }
+              .ui-dialog-actions {
+                display: flex;
+                justify-content: flex-end;
+                gap: 8px;
+                margin-top: 2px;
+              }
+              .ui-dialog-btn {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                padding: 6px 14px;
+                border: 1px solid var(--border);
+                border-radius: 8px;
+                background: var(--surface);
+                color: var(--text);
+                font-family: inherit;
+                font-size: 0.84rem;
+                font-weight: 600;
+                cursor: pointer;
+              }
+              .ui-dialog-btn:hover {
+                background: #eef1f4;
+              }
+              .ui-dialog-btn.primary {
+                border-color: var(--accent);
+                background: var(--accent);
+                color: #ffffff;
+              }
+              .ui-dialog-btn.primary:hover {
+                filter: brightness(0.95);
+              }
+              .ui-dialog-btn.danger {
+                border-color: var(--danger);
+                background: var(--danger);
+                color: #ffffff;
+              }
               @media (max-width: 600px) {
                 :root { --header-h: 54px; }
                 body { padding: calc(var(--header-h) + 14px) 10px 36px; font-size: 15px; }
@@ -1110,6 +1299,7 @@ jobs:
               </div>
               ${bodyHtml}
             </div>
+            ${dialogMarkup}
             ${clientScript}
           </body>
           </html>`;
