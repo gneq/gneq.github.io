@@ -267,7 +267,7 @@ jobs:
             const displayTime = isToday ? formatRelativeToday(mtime, nowDate) : formatKst(mtime);
             const tagsJsonAttr = escapeAttr(JSON.stringify(Array.isArray(tags) ? tags : []));
 
-            const editBtnHtml = `<button type="button" class="rename-file-btn" data-path="${escapeAttr(repoPath)}" data-file="${escapeAttr(fileName)}" data-title="${escapeAttr(pageTitle || "")}" data-author="${escapeAttr(author || "")}" data-tags="${tagsJsonAttr}" data-allow-title="${allowTitleEdit ? "1" : "0"}" data-allow-author="${allowAuthorEdit ? "1" : "0"}" onclick="editHtmlItem(this)" title="파일명, 제목, 저자, 태그 수정">수정</button>`;
+            const editBtnHtml = `<button type="button" class="rename-file-btn" data-path="${escapeAttr(repoPath)}" data-file="${escapeAttr(fileName)}" data-title="${escapeAttr(pageTitle || "")}" data-author="${escapeAttr(author || "")}" data-tags="${tagsJsonAttr}" data-allow-title="${allowTitleEdit ? "1" : "0"}" data-allow-author="${allowAuthorEdit ? "1" : "0"}" onclick="editHtmlItem(this)" title="경로, 파일명, 제목, 저자, 태그 수정">수정</button>`;
 
             return `<li>
               <div class="row-content">
@@ -282,7 +282,7 @@ jobs:
                 <div class="action-row">
                   <div class="action-group">
                     ${editBtnHtml}
-                    <button type="button" class="del-btn" data-path="${escapeAttr(repoPath)}" onclick="deleteHtmlFile(this)" title="GitHub에서 삭제">삭제</button>
+                    <button type="button" class="del-btn" data-path="${escapeAttr(repoPath)}" onclick="deleteHtmlFile(this)" aria-label="삭제" title="GitHub에서 삭제">🗑️</button>
                   </div>
                   ${authorHtml}
                 </div>
@@ -296,6 +296,13 @@ jobs:
             '    <p id="ui-modal-message" class="ui-dialog-message"></p>',
             '    <input id="ui-modal-input" class="ui-dialog-input" type="text" autocomplete="off" />',
             '    <div id="ui-modal-multi-fields" class="ui-dialog-fields" style="display:none;">',
+            '      <div class="ui-dialog-field">',
+            '        <label class="ui-dialog-label" for="ui-modal-input-dir">경로 (디렉토리)</label>',
+            '        <div class="ui-dialog-input-row">',
+            '          <input id="ui-modal-input-dir" class="ui-dialog-input" type="text" autocomplete="off" placeholder="예: eb/폴더명 또는 col" />',
+            '          <button type="button" class="ui-dialog-clear-btn" data-clear-target="ui-modal-input-dir" title="경로 지우기">제거</button>',
+            '        </div>',
+            '      </div>',
             '      <div class="ui-dialog-field">',
             '        <label class="ui-dialog-label" for="ui-modal-input-file">파일명 (.html 자동 추가)</label>',
             '        <div class="ui-dialog-input-row">',
@@ -349,6 +356,7 @@ jobs:
             "  const messageEl = document.getElementById(\"ui-modal-message\");",
             "  const inputEl = document.getElementById(\"ui-modal-input\");",
             "  const multiFieldsEl = document.getElementById(\"ui-modal-multi-fields\");",
+            "  const dirInputEl = document.getElementById(\"ui-modal-input-dir\");",
             "  const fileInputEl = document.getElementById(\"ui-modal-input-file\");",
             "  const titleInputEl = document.getElementById(\"ui-modal-input-title\");",
             "  const authorInputEl = document.getElementById(\"ui-modal-input-author\");",
@@ -360,7 +368,7 @@ jobs:
             "  const cancelBtn = document.getElementById(\"ui-modal-cancel\");",
             "  const okBtn = document.getElementById(\"ui-modal-ok\");",
             "  const flipBtn = document.getElementById(\"ui-modal-flip-btn\");",
-            "  return { dialog, form, messageEl, inputEl, multiFieldsEl, fileInputEl, titleInputEl, authorInputEl, tagNewInputEl, tagAddBtn, tagClearAllBtn, tagEditorListEl, actionsEl, cancelBtn, okBtn, flipBtn };",
+            "  return { dialog, form, messageEl, inputEl, multiFieldsEl, dirInputEl, fileInputEl, titleInputEl, authorInputEl, tagNewInputEl, tagAddBtn, tagClearAllBtn, tagEditorListEl, actionsEl, cancelBtn, okBtn, flipBtn };",
             "}",
             "function normalizeTagList(rawTags) {",
             "  const arr = Array.isArray(rawTags) ? rawTags : [];",
@@ -506,7 +514,7 @@ jobs:
             "  });",
             "}",
             "function runModal({ mode, message, defaultValue = \"\", fields = {}, okText = \"확인\", cancelText = \"취소\", danger = false, inputType = \"text\", placeholder = \"\" }) {",
-            "  const { dialog, form, messageEl, inputEl, multiFieldsEl, fileInputEl, titleInputEl, authorInputEl, tagNewInputEl, cancelBtn, okBtn } = getModalElements();",
+            "  const { dialog, form, messageEl, inputEl, multiFieldsEl, dirInputEl, fileInputEl, titleInputEl, authorInputEl, tagNewInputEl, cancelBtn, okBtn } = getModalElements();",
             "  if (!dialog || typeof dialog.showModal !== \"function\") {",
             "    if (mode === \"prompt\") return Promise.resolve(window.prompt(message, defaultValue));",
             "    if (mode === \"confirm\") return Promise.resolve(window.confirm(message));",
@@ -533,6 +541,7 @@ jobs:
             "  } else if (mode === \"multi\") {",
             "    inputEl.style.display = \"none\";",
             "    multiFieldsEl.style.display = \"flex\";",
+            "    if (dirInputEl) dirInputEl.value = fields.dirPath ?? \"\";",
             "    fileInputEl.value = fields.fileName ?? \"\";",
             "    titleInputEl.value = fields.title ?? \"\";",
             "    authorInputEl.value = fields.author ?? \"\";",
@@ -565,6 +574,7 @@ jobs:
             "            if (v && !collected.includes(v)) collected.push(v);",
             "          });",
             "          resolve({",
+            "            dirPath: dirInputEl ? dirInputEl.value : \"\",",
             "            fileName: fileInputEl.value,",
             "            title: titleInputEl.value,",
             "            author: authorInputEl.value,",
@@ -585,8 +595,12 @@ jobs:
             "      }, 0);",
             "    } else if (mode === \"multi\") {",
             "      setTimeout(() => {",
-            "        fileInputEl.focus();",
-            "        fileInputEl.select();",
+            "        if (dirInputEl) {",
+            "          dirInputEl.focus();",
+            "        } else {",
+            "          fileInputEl.focus();",
+            "          fileInputEl.select();",
+            "        }",
             "      }, 0);",
             "    } else {",
             "      setTimeout(() => okBtn.focus(), 0);",
@@ -724,7 +738,7 @@ jobs:
             "    tagListEl.style.display = \"none\";",
             "    return;",
             "  }",
-            "  tagListEl.style.display = \"flex\";",
+            "  tagListEl.style.display = \"inline-flex\";",
             "  nextTags.forEach((t) => {",
             "    const span = document.createElement(\"span\");",
             "    span.className = \"tag-badge\";",
@@ -866,6 +880,14 @@ jobs:
             "  }",
             "  return html;",
             "}",
+            "function normalizeRepoDirPath(rawDir) {",
+            "  return String(rawDir || \"\")",
+            "    .replace(/\\\\/g, \"/\")",
+            "    .split(\"/\")",
+            "    .map((part) => part.trim())",
+            "    .filter((part) => part && part !== \".\" && part !== \"..\")",
+            "    .join(\"/\");",
+            "}",
             "async function editHtmlItem(btn) {",
             "  const oldPath = btn.getAttribute(\"data-path\");",
             "  const oldFileName = btn.getAttribute(\"data-file\") || \"\";",
@@ -879,9 +901,11 @@ jobs:
             "  }",
             "  if (!oldPath || !oldFileName) return;",
             "  const currentBase = oldFileName.replace(/\\.html$/i, \"\");",
+            "  const currentDir = oldPath.includes(\"/\") ? oldPath.slice(0, oldPath.lastIndexOf(\"/\")) : \"\";",
             "  const result = await openEditItemDialog(",
             "    `'${oldPath}' 정보 수정`,",
             "    {",
+            "      dirPath: currentDir,",
             "      fileName: currentBase,",
             "      title: currentTitle,",
             "      author: currentAuthor,",
@@ -889,6 +913,11 @@ jobs:
             "    }",
             "  );",
             "  if (!result) return;",
+            "  const nextDir = normalizeRepoDirPath(result.dirPath);",
+            "  if ((result.dirPath || \"\").includes(\"..\") || (result.dirPath || \"\").includes(\"\\\\\")) {",
+            "    await openAlertDialog(\"유효하지 않은 경로입니다.\");",
+            "    return;",
+            "  }",
             "  let nextBase = (result.fileName || \"\").trim();",
             "  if (!nextBase) {",
             "    await openAlertDialog(\"파일명을 입력해 주세요.\");",
@@ -906,15 +935,15 @@ jobs:
             "  const nextTitle = rawTitle || nextBase;",
             "  const nextAuthor = (result.author || \"\").trim();",
             "  const nextTags = normalizeTagList(result.tags);",
+            "  const newPath = nextDir ? `${nextDir}/${nextFileName}` : nextFileName;",
+            "  const pathChanged = newPath !== oldPath;",
             "  const fileChanged = nextFileName !== oldFileName;",
             "  const titleChanged = nextTitle !== currentTitle;",
             "  const authorChanged = nextAuthor !== currentAuthor;",
             "  const tagsChanged = JSON.stringify(nextTags) !== JSON.stringify(currentTags);",
-            "  if (!fileChanged && !titleChanged && !authorChanged && !tagsChanged) return;",
-            "  const parentDir = oldPath.includes(\"/\") ? oldPath.slice(0, oldPath.lastIndexOf(\"/\")) : \"\";",
-            "  const newPath = parentDir ? `${parentDir}/${nextFileName}` : nextFileName;",
-            "  if (fileChanged) {",
-            "    const ok = await openConfirmDialog(`파일명을 변경할까요?\\n${oldPath} → ${newPath}`);",
+            "  if (!pathChanged && !fileChanged && !titleChanged && !authorChanged && !tagsChanged) return;",
+            "  if (pathChanged) {",
+            "    const ok = await openConfirmDialog(`파일 경로/이름을 변경할까요?\\n${oldPath} → ${newPath}`);",
             "    if (!ok) return;",
             "  }",
             "  const token = await ensureToken();",
@@ -940,19 +969,19 @@ jobs:
             "      if (tagsChanged) html = applyUpdatedTagsToHtml(html, nextTags);",
             "      base64Content = encodeUtf8Base64(html);",
             "    }",
-            "    if (fileChanged) {",
+            "    if (pathChanged) {",
             "      const putRes = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/${encodeRepoPath(newPath)}`, {",
             "        method: \"PUT\",",
             "        headers: getHeaders(token, true),",
             "        body: JSON.stringify({",
-            "          message: `chore: update and rename ${oldPath} to ${newPath}`,",
+            "          message: `chore: move and update ${oldPath} to ${newPath}`,",
             "          content: base64Content,",
             "          branch: \"main\"",
             "        })",
             "      });",
             "      if (!putRes.ok) {",
             "        const errData = await putRes.json().catch(() => ({}));",
-            "        throw new Error(errData.message || `새 파일 생성 실패 (${putRes.status})`);",
+            "        throw new Error(errData.message || `새 경로 파일 생성 실패 (${putRes.status})`);",
             "      }",
             "      const delRes = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/${encodeRepoPath(oldPath)}`, {",
             "        method: \"DELETE\",",
@@ -1004,7 +1033,7 @@ jobs:
             "          if (mainEl) mainEl.appendChild(sub);",
             "        }",
             "        const showSub = Boolean(nextTitle) && nextTitle !== nextBase && nextTitle !== nextFileName;",
-            "        sub.style.display = showSub ? \"block\" : \"none\";",
+            "        sub.style.display = showSub ? \"inline\" : \"none\";",
             "        sub.textContent = showSub ? nextTitle : \"\";",
             "      }",
             "      if (tagsChanged) {",
@@ -1050,7 +1079,7 @@ jobs:
             "  const apiBase = `https://api.github.com/repos/${owner}/${repo}/contents/${encodeRepoPath(filePath)}`;",
             "  btn.disabled = true;",
             "  const origText = btn.textContent;",
-            "  btn.textContent = \"삭제중...\";",
+            "  btn.textContent = \"⏳\";",
             "  try {",
             "    const getRes = await fetch(apiBase, { headers: getHeaders(token) });",
             "    if (!getRes.ok) {",
@@ -1116,7 +1145,7 @@ jobs:
             "  const { owner, repo } = getRepoInfo();",
             "  btn.disabled = true;",
             "  const origText = btn.textContent;",
-            "  btn.textContent = \"삭제중...\";",
+            "  btn.textContent = \"⏳\";",
             "  try {",
             "    const files = await collectFilesRecursive(owner, repo, dirPath, token);",
             "    for (const f of files) {",
@@ -1377,48 +1406,52 @@ jobs:
               }
               .file-main {
                 display: flex;
-                flex-direction: column;
-                align-items: flex-start;
-                gap: 3px;
+                flex-direction: row;
+                flex-wrap: wrap;
+                align-items: baseline;
+                gap: 10px;
                 min-width: 0;
                 flex: 1 1 auto;
               }
               .file-list a {
                 color: var(--accent);
                 text-decoration: none;
-                font-weight: 500;
+                font-weight: 700;
                 word-break: break-word;
               }
               .file-list a:hover {
                 text-decoration: underline;
               }
               .page-title {
-                display: block;
-                font-size: 0.78rem;
+                display: inline;
+                font-size: 0.88rem;
+                font-weight: 700;
                 line-height: 1.35;
-                color: var(--muted);
+                color: var(--text);
                 word-break: break-word;
               }
               .tag-list {
-                display: flex;
+                display: inline-flex;
                 flex-direction: row;
                 flex-wrap: wrap;
-                align-items: center;
-                gap: 4px;
-                margin-top: 1px;
+                align-items: baseline;
+                gap: 8px;
+                margin-left: 4px;
               }
               .tag-badge {
-                display: inline-flex;
-                align-items: center;
-                padding: 1px 7px;
-                border-radius: 999px;
-                background: var(--surface);
-                border: 1px solid var(--border);
-                color: var(--text);
-                font-size: 0.7rem;
-                font-weight: 500;
+                display: inline;
+                padding: 0;
+                border: none;
+                border-radius: 0;
+                background: none;
+                color: inherit;
+                font-size: inherit;
+                font-weight: 400;
                 line-height: 1.35;
                 white-space: nowrap;
+              }
+              .tag-badge::before {
+                content: "#";
               }
               .action-row {
                 display: flex;
@@ -1499,7 +1532,9 @@ jobs:
               .del-btn {
                 border: 1px solid #f3c2c6;
                 color: var(--danger);
-                opacity: 0.78;
+                font-size: 0.85rem;
+                padding: 1px 5px;
+                opacity: 0.85;
               }
               .del-btn:hover:not(:disabled) {
                 opacity: 1;
@@ -1769,14 +1804,16 @@ jobs:
                   gap: 6px;
                 }
                 .file-main {
-                  gap: 2px;
+                  gap: 8px;
                 }
                 .page-title {
-                  font-size: 0.74rem;
+                  font-size: 0.82rem;
+                }
+                .tag-list {
+                  gap: 6px;
                 }
                 .tag-badge {
-                  font-size: 0.68rem;
-                  padding: 1px 6px;
+                  font-size: inherit;
                 }
                 .action-row {
                   gap: 6px;
@@ -1791,6 +1828,9 @@ jobs:
                 .del-btn, .rename-btn, .rename-file-btn {
                   padding: 1px 5px;
                   font-size: 0.7rem;
+                }
+                .del-btn {
+                  font-size: 0.8rem;
                 }
               }
             </style>
@@ -1999,7 +2039,7 @@ jobs:
                     ? `<button type="button" class="rename-btn" data-dir-path="${escapeAttr(subRepoPath)}" data-dir-name="${escapeAttr(subDirName)}" onclick="renameDirectory(event, this)" title="디렉토리 이름 변경">변경</button>`
                     : "";
                   const delDirBtnHtml = allowDirDelete
-                    ? `<button type="button" class="del-btn" data-dir-path="${escapeAttr(subRepoPath)}" data-dir-name="${escapeAttr(subDirName)}" onclick="deleteDirectory(event, this)" title="디렉토리 삭제">삭제</button>`
+                    ? `<button type="button" class="del-btn" data-dir-path="${escapeAttr(subRepoPath)}" data-dir-name="${escapeAttr(subDirName)}" onclick="deleteDirectory(event, this)" aria-label="디렉토리 삭제" title="디렉토리 삭제">🗑️</button>`
                     : "";
                   const actionsHtml = `<span class="summary-actions">${countBadgeHtml}${renameBtnHtml}${delDirBtnHtml}</span>`;
                   html += `<details data-details-key="dir:${escapeAttr(subRepoPath)}">
