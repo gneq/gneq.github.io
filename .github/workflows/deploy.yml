@@ -205,18 +205,27 @@ jobs:
             '    <p id="ui-modal-message" class="ui-dialog-message"></p>',
             '    <input id="ui-modal-input" class="ui-dialog-input" type="text" autocomplete="off" />',
             '    <div id="ui-modal-multi-fields" class="ui-dialog-fields" style="display:none;">',
-            '      <label class="ui-dialog-field" for="ui-modal-input-file">',
-            '        <span class="ui-dialog-label">파일명 (.html 자동 추가)</span>',
-            '        <input id="ui-modal-input-file" class="ui-dialog-input" type="text" autocomplete="off" placeholder="파일명" />',
-            '      </label>',
-            '      <label class="ui-dialog-field" for="ui-modal-input-title">',
-            '        <span class="ui-dialog-label">제목 (&lt;title&gt;)</span>',
-            '        <input id="ui-modal-input-title" class="ui-dialog-input" type="text" autocomplete="off" placeholder="페이지 제목" />',
-            '      </label>',
-            '      <label class="ui-dialog-field" for="ui-modal-input-author">',
-            '        <span class="ui-dialog-label">저자 (meta author)</span>',
-            '        <input id="ui-modal-input-author" class="ui-dialog-input" type="text" autocomplete="off" placeholder="저자 이름 (비우면 삭제)" />',
-            '      </label>',
+            '      <div class="ui-dialog-field">',
+            '        <label class="ui-dialog-label" for="ui-modal-input-file">파일명 (.html 자동 추가)</label>',
+            '        <div class="ui-dialog-input-row">',
+            '          <input id="ui-modal-input-file" class="ui-dialog-input" type="text" autocomplete="off" placeholder="파일명" />',
+            '          <button type="button" class="ui-dialog-clear-btn" data-clear-target="ui-modal-input-file" title="파일명 지우기">제거</button>',
+            '        </div>',
+            '      </div>',
+            '      <div class="ui-dialog-field">',
+            '        <label class="ui-dialog-label" for="ui-modal-input-title">제목 (&lt;title&gt; · 비우면 파일명과 동일)</label>',
+            '        <div class="ui-dialog-input-row">',
+            '          <input id="ui-modal-input-title" class="ui-dialog-input" type="text" autocomplete="off" placeholder="비우면 파일명과 같아집니다" />',
+            '          <button type="button" class="ui-dialog-clear-btn" data-clear-target="ui-modal-input-title" title="제목 지우기">제거</button>',
+            '        </div>',
+            '      </div>',
+            '      <div class="ui-dialog-field">',
+            '        <label class="ui-dialog-label" for="ui-modal-input-author">저자 (meta author)</label>',
+            '        <div class="ui-dialog-input-row">',
+            '          <input id="ui-modal-input-author" class="ui-dialog-input" type="text" autocomplete="off" placeholder="저자 이름 (비우면 삭제)" />',
+            '          <button type="button" class="ui-dialog-clear-btn" data-clear-target="ui-modal-input-author" title="저자 지우기">제거</button>',
+            '        </div>',
+            '      </div>',
             '    </div>',
             '    <div id="ui-modal-actions" class="ui-dialog-actions">',
             '      <button type="button" id="ui-modal-cancel" class="ui-dialog-btn">취소</button>',
@@ -266,6 +275,16 @@ jobs:
             "    savedAlign = localStorage.getItem(DIALOG_ALIGN_KEY) === \"left\" ? \"left\" : \"right\";",
             "  } catch (e) {}",
             "  applyDialogAlignment(savedAlign);",
+            "  dialog.querySelectorAll(\".ui-dialog-clear-btn[data-clear-target]\").forEach((clearBtn) => {",
+            "    clearBtn.addEventListener(\"click\", () => {",
+            "      const targetId = clearBtn.getAttribute(\"data-clear-target\");",
+            "      const targetInput = targetId ? document.getElementById(targetId) : null;",
+            "      if (targetInput) {",
+            "        targetInput.value = \"\";",
+            "        targetInput.focus();",
+            "      }",
+            "    });",
+            "  });",
             "  if (flipBtn) {",
             "    flipBtn.addEventListener(\"click\", () => {",
             "      const { actionsEl } = getModalElements();",
@@ -580,10 +599,11 @@ jobs:
             "    return;",
             "  }",
             "  const nextFileName = `${nextBase}.html`;",
-            "  const nextTitle = (result.title || \"\").trim();",
+            "  const rawTitle = (result.title || \"\").trim();",
+            "  const nextTitle = rawTitle || nextBase;",
             "  const nextAuthor = (result.author || \"\").trim();",
             "  const fileChanged = nextFileName !== oldFileName;",
-            "  const titleChanged = Boolean(nextTitle) && nextTitle !== currentTitle;",
+            "  const titleChanged = nextTitle !== currentTitle;",
             "  const authorChanged = nextAuthor !== currentAuthor;",
             "  if (!fileChanged && !titleChanged && !authorChanged) return;",
             "  const parentDir = oldPath.includes(\"/\") ? oldPath.slice(0, oldPath.lastIndexOf(\"/\")) : \"\";",
@@ -668,7 +688,7 @@ jobs:
             "        linkEl.textContent = nextBase;",
             "        if (fileChanged) linkEl.setAttribute(\"href\", nextFileName);",
             "      }",
-            "      if (titleChanged) {",
+            "      if (titleChanged || fileChanged) {",
             "        let sub = li.querySelector(\".page-title\");",
             "        if (!sub) {",
             "          sub = document.createElement(\"span\");",
@@ -676,8 +696,9 @@ jobs:
             "          const mainEl = li.querySelector(\".file-main\");",
             "          if (mainEl) mainEl.appendChild(sub);",
             "        }",
-            "        sub.style.display = \"block\";",
-            "        sub.textContent = nextTitle;",
+            "        const showSub = Boolean(nextTitle) && nextTitle !== nextBase && nextTitle !== nextFileName;",
+            "        sub.style.display = showSub ? \"block\" : \"none\";",
+            "        sub.textContent = showSub ? nextTitle : \"\";",
             "      }",
             "      if (authorChanged) {",
             "        let badge = li.querySelector(\".author-badge\");",
@@ -1255,19 +1276,45 @@ jobs:
                 font-weight: 600;
                 color: var(--muted);
               }
+              .ui-dialog-input-row {
+                display: flex;
+                align-items: center;
+                gap: 6px;
+              }
               .ui-dialog-input {
+                flex: 1 1 auto;
+                min-width: 0;
                 width: 100%;
-                padding: 8px 10px;
+                padding: 7px 10px;
                 border: 1px solid var(--border);
                 border-radius: 8px;
                 font-family: inherit;
-                font-size: 0.9rem;
+                font-size: 0.88rem;
                 color: var(--text);
                 background: var(--bg);
               }
               .ui-dialog-input:focus {
                 outline: 2px solid var(--accent-bg);
                 border-color: var(--accent);
+              }
+              .ui-dialog-clear-btn {
+                flex: 0 0 auto;
+                padding: 4px 8px;
+                border: 1px solid var(--border);
+                border-radius: 6px;
+                background: var(--surface);
+                color: var(--muted);
+                font-family: inherit;
+                font-size: 0.72rem;
+                font-weight: 600;
+                line-height: 1.25;
+                cursor: pointer;
+                white-space: nowrap;
+              }
+              .ui-dialog-clear-btn:hover {
+                color: var(--danger);
+                border-color: #f3c2c6;
+                background: var(--danger-bg);
               }
               .ui-dialog-actions {
                 display: flex;
