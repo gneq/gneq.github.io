@@ -113,10 +113,25 @@ jobs:
               const a = String(item.a ?? "").trim();
               const b = String(item.b ?? "").trim();
               if (a === "입력" && b) {
-                entries.push(`입력: ${formatKstDotWeekday(b)}`);
+                entries.push(`입력 ${formatKstDotWeekday(b)}`);
               }
             }
             return entries.join(" · ");
+          }
+
+          function getSafeSourceUrl(customMeta = []) {
+            if (!Array.isArray(customMeta)) return "";
+            for (const item of customMeta) {
+              if (!item || typeof item !== "object") continue;
+              const a = String(item.a ?? "").trim();
+              const b = String(item.b ?? "").trim();
+              if (a === "원본" && b) {
+                if (/^(https?:\/\/|\/|\.\/|\.\.\/)/i.test(b)) {
+                  return b;
+                }
+              }
+            }
+            return "";
           }
 
           function formatRelativeToday(date, referenceNow = nowDate) {
@@ -306,7 +321,13 @@ jobs:
             return `<header class="tabs-wrap">
               <nav class="tabs" aria-label="디렉토리 전환">
                 <div class="tab-links">\n${items}\n</div>
-                <button type="button" class="token-btn" onclick="manageToken()">토큰 설정</button>
+                <div class="header-right-group">
+                  <span id="gh-actions-status" class="gh-status-badge status-idle" title="GitHub Actions 상태 확인 중" aria-live="polite">
+                    <span class="gh-status-icon">•</span>
+                    <span class="gh-status-label">확인중</span>
+                  </span>
+                  <button type="button" class="token-btn" onclick="manageToken()">토큰 설정</button>
+                </div>
               </nav>
             </header>`;
           }
@@ -358,6 +379,11 @@ jobs:
             const tagsJsonAttr = escapeAttr(JSON.stringify(Array.isArray(tags) ? tags : []));
             const metaJsonAttr = escapeAttr(JSON.stringify(Array.isArray(customMeta) ? customMeta : []));
 
+            const sourceUrl = getSafeSourceUrl(customMeta);
+            const sourceLinkHtml = sourceUrl
+              ? `<a class="source-link-btn" href="${escapeAttr(sourceUrl)}" target="_blank" rel="noopener noreferrer" title="원본 링크 새 창 열기"><svg class="chain-icon" viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 9.5a3 3 0 0 0 4.24 0l2-2a3 3 0 0 0-4.24-4.24l-1 1"/><path d="M9.5 6.5a3 3 0 0 0-4.24 0l-2 2a3 3 0 0 0 4.24 4.24l1-1"/></svg>원본</a>`
+              : "";
+
             const editBtnHtml = `<button type="button" class="rename-file-btn" data-path="${escapeAttr(repoPath)}" data-file="${escapeAttr(fileName)}" data-title="${escapeAttr(pageTitle || "")}" data-author="${escapeAttr(author || "")}" data-tags="${tagsJsonAttr}" data-meta="${metaJsonAttr}" data-allow-title="${allowTitleEdit ? "1" : "0"}" data-allow-author="${allowAuthorEdit ? "1" : "0"}" onclick="editHtmlItem(this)" title="경로, 파일명, 제목, 저자, 태그, 사용자 정의 메타 정보 수정">수정</button>`;
 
             return `<li>
@@ -377,6 +403,7 @@ jobs:
                   <div class="action-group">
                     ${editBtnHtml}
                     <button type="button" class="del-btn" data-path="${escapeAttr(repoPath)}" onclick="deleteHtmlFile(this)" title="GitHub에서 삭제">삭제</button>
+                    ${sourceLinkHtml}
                   </div>
                   ${authorHtml}
                 </div>
@@ -388,40 +415,46 @@ jobs:
             '<dialog id="ui-modal-dialog" class="ui-dialog">',
             '  <form method="dialog" id="ui-modal-form" class="ui-dialog-form">',
             '    <p id="ui-modal-message" class="ui-dialog-message"></p>',
-            '    <input id="ui-modal-input" class="ui-dialog-input" type="text" autocomplete="off" />',
+            '    <div class="ui-dialog-input-wrap ui-dialog-single-wrap" id="ui-modal-single-wrap">',
+            '      <input id="ui-modal-input" class="ui-dialog-input has-clear-icon" type="text" autocomplete="off" />',
+            '      <button type="button" class="ui-dialog-x-btn" data-clear-target="ui-modal-input" title="지우기" aria-label="지우기">×</button>',
+            '    </div>',
             '    <div id="ui-modal-multi-fields" class="ui-dialog-fields" style="display:none;">',
             '      <div class="ui-dialog-field">',
             '        <label class="ui-dialog-label" for="ui-modal-input-dir">경로 (디렉토리)</label>',
-            '        <div class="ui-dialog-input-row">',
-            '          <input id="ui-modal-input-dir" class="ui-dialog-input" type="text" autocomplete="off" placeholder="예: eb/폴더명 또는 col" />',
-            '          <button type="button" class="ui-dialog-clear-btn" data-clear-target="ui-modal-input-dir" title="경로 지우기">제거</button>',
+            '        <div class="ui-dialog-input-wrap">',
+            '          <input id="ui-modal-input-dir" class="ui-dialog-input has-clear-icon" type="text" autocomplete="off" placeholder="예: eb/폴더명 또는 col" />',
+            '          <button type="button" class="ui-dialog-x-btn" data-clear-target="ui-modal-input-dir" title="경로 지우기" aria-label="경로 지우기">×</button>',
             '        </div>',
             '      </div>',
             '      <div class="ui-dialog-field">',
             '        <label class="ui-dialog-label" for="ui-modal-input-file">파일명 (.html 자동 추가)</label>',
-            '        <div class="ui-dialog-input-row">',
-            '          <input id="ui-modal-input-file" class="ui-dialog-input" type="text" autocomplete="off" placeholder="파일명" />',
-            '          <button type="button" class="ui-dialog-clear-btn" data-clear-target="ui-modal-input-file" title="파일명 지우기">제거</button>',
+            '        <div class="ui-dialog-input-wrap">',
+            '          <input id="ui-modal-input-file" class="ui-dialog-input has-clear-icon" type="text" autocomplete="off" placeholder="파일명" />',
+            '          <button type="button" class="ui-dialog-x-btn" data-clear-target="ui-modal-input-file" title="파일명 지우기" aria-label="파일명 지우기">×</button>',
             '        </div>',
             '      </div>',
             '      <div class="ui-dialog-field">',
             '        <label class="ui-dialog-label" for="ui-modal-input-title">제목 (&lt;title&gt; · 비우면 파일명과 동일)</label>',
-            '        <div class="ui-dialog-input-row">',
-            '          <input id="ui-modal-input-title" class="ui-dialog-input" type="text" autocomplete="off" placeholder="비우면 파일명과 같아집니다" />',
-            '          <button type="button" class="ui-dialog-clear-btn" data-clear-target="ui-modal-input-title" title="제목 지우기">제거</button>',
+            '        <div class="ui-dialog-input-wrap">',
+            '          <input id="ui-modal-input-title" class="ui-dialog-input has-clear-icon" type="text" autocomplete="off" placeholder="비우면 파일명과 같아집니다" />',
+            '          <button type="button" class="ui-dialog-x-btn" data-clear-target="ui-modal-input-title" title="제목 지우기" aria-label="제목 지우기">×</button>',
             '        </div>',
             '      </div>',
             '      <div class="ui-dialog-field">',
             '        <label class="ui-dialog-label" for="ui-modal-input-author">저자 (meta author)</label>',
-            '        <div class="ui-dialog-input-row">',
-            '          <input id="ui-modal-input-author" class="ui-dialog-input" type="text" autocomplete="off" placeholder="저자 이름 (비우면 삭제)" />',
-            '          <button type="button" class="ui-dialog-clear-btn" data-clear-target="ui-modal-input-author" title="저자 지우기">제거</button>',
+            '        <div class="ui-dialog-input-wrap">',
+            '          <input id="ui-modal-input-author" class="ui-dialog-input has-clear-icon" type="text" autocomplete="off" placeholder="저자 이름 (비우면 삭제)" />',
+            '          <button type="button" class="ui-dialog-x-btn" data-clear-target="ui-modal-input-author" title="저자 지우기" aria-label="저자 지우기">×</button>',
             '        </div>',
             '      </div>',
             '      <div class="ui-dialog-field">',
             '        <label class="ui-dialog-label" for="ui-modal-input-tag-new">태그 (*[tag] &gt; li 키워드)</label>',
             '        <div class="ui-dialog-input-row">',
-            '          <input id="ui-modal-input-tag-new" class="ui-dialog-input" type="text" autocomplete="off" placeholder="키워드 입력 후 추가 (쉼표 또는 /로 여러 개 가능)" />',
+            '          <div class="ui-dialog-input-wrap">',
+            '            <input id="ui-modal-input-tag-new" class="ui-dialog-input has-clear-icon" type="text" autocomplete="off" placeholder="키워드 입력 후 추가 (쉼표 또는 /로 여러 개 가능)" />',
+            '            <button type="button" class="ui-dialog-x-btn" data-clear-target="ui-modal-input-tag-new" title="태그 입력 지우기" aria-label="태그 입력 지우기">×</button>',
+            '          </div>',
             '          <button type="button" id="ui-modal-tag-add-btn" class="ui-dialog-clear-btn" title="태그 추가">추가</button>',
             '          <button type="button" id="ui-modal-tag-clear-all-btn" class="ui-dialog-clear-btn" title="모든 태그 제거">전체삭제</button>',
             '        </div>',
@@ -440,6 +473,8 @@ jobs:
             '    <div id="ui-modal-actions" class="ui-dialog-actions">',
             '      <button type="button" id="ui-modal-cancel" class="ui-dialog-btn">취소</button>',
             '      <button type="submit" id="ui-modal-ok" class="ui-dialog-btn primary">확인</button>',
+            '      <button type="button" id="ui-modal-copy-btn" class="ui-dialog-emoji-btn" title="복사" aria-label="복사">📋</button>',
+            '      <button type="button" id="ui-modal-paste-btn" class="ui-dialog-emoji-btn" title="붙여넣기" aria-label="붙여넣기">📥</button>',
             '    </div>',
             '    <button type="button" id="ui-modal-flip-btn" class="ui-dialog-flip-btn">⇄ 버튼 위치: 우측</button>',
             '  </form>',
@@ -453,12 +488,18 @@ jobs:
             'const DIALOG_ALIGN_KEY = "gh_pages_dialog_align";',
             'const DEFAULT_META_KEYS = ["입력", "원본"];',
             "let activeDialogResolver = null;",
+            "let activeModalMode = \"alert\";",
             "let draftModalTags = [];",
             "let draftModalMeta = [];",
+            "let internalClipboardFallback = \"\";",
+            "let pushedModalHistory = false;",
+            "let closingFromPopstate = false;",
+            "let actionsPollTimer = null;",
             "function getModalElements() {",
             "  const dialog = document.getElementById(\"ui-modal-dialog\");",
             "  const form = document.getElementById(\"ui-modal-form\");",
             "  const messageEl = document.getElementById(\"ui-modal-message\");",
+            "  const singleWrapEl = document.getElementById(\"ui-modal-single-wrap\");",
             "  const inputEl = document.getElementById(\"ui-modal-input\");",
             "  const multiFieldsEl = document.getElementById(\"ui-modal-multi-fields\");",
             "  const dirInputEl = document.getElementById(\"ui-modal-input-dir\");",
@@ -474,8 +515,10 @@ jobs:
             "  const actionsEl = document.getElementById(\"ui-modal-actions\");",
             "  const cancelBtn = document.getElementById(\"ui-modal-cancel\");",
             "  const okBtn = document.getElementById(\"ui-modal-ok\");",
+            "  const copyBtn = document.getElementById(\"ui-modal-copy-btn\");",
+            "  const pasteBtn = document.getElementById(\"ui-modal-paste-btn\");",
             "  const flipBtn = document.getElementById(\"ui-modal-flip-btn\");",
-            "  return { dialog, form, messageEl, inputEl, multiFieldsEl, dirInputEl, fileInputEl, titleInputEl, authorInputEl, tagNewInputEl, tagAddBtn, tagClearAllBtn, tagEditorListEl, metaAddBtn, metaGroupListEl, actionsEl, cancelBtn, okBtn, flipBtn };",
+            "  return { dialog, form, messageEl, singleWrapEl, inputEl, multiFieldsEl, dirInputEl, fileInputEl, titleInputEl, authorInputEl, tagNewInputEl, tagAddBtn, tagClearAllBtn, tagEditorListEl, metaAddBtn, metaGroupListEl, actionsEl, cancelBtn, okBtn, copyBtn, pasteBtn, flipBtn };",
             "}",
             "function getTodayKstIsoDate() {",
             "  const parts = new Intl.DateTimeFormat(\"ko-KR\", {",
@@ -567,10 +610,43 @@ jobs:
             "    const a = String(item.a ?? \"\").trim();",
             "    const b = String(item.b ?? \"\").trim();",
             "    if (a === \"입력\" && b) {",
-            "      entries.push(`입력: ${formatKstDotWeekdayClient(b)}`);",
+            "      entries.push(`입력 ${formatKstDotWeekdayClient(b)}`);",
             "    }",
             "  }",
             "  return entries.join(\" · \");",
+            "}",
+            "function getSafeSourceUrlClient(customMeta = []) {",
+            "  if (!Array.isArray(customMeta)) return \"\";",
+            "  for (const item of customMeta) {",
+            "    if (!item || typeof item !== \"object\") continue;",
+            "    const a = String(item.a ?? \"\").trim();",
+            "    const b = String(item.b ?? \"\").trim();",
+            "    if (a === \"원본\" && b && /^(https?:\\/\\/|\\/|\\.\\/|\\.\\.\\/)/i.test(b)) {",
+            "      return b;",
+            "    }",
+            "  }",
+            "  return \"\";",
+            "}",
+            "function syncRowSourceLinkUi(li, nextMeta) {",
+            "  if (!li) return;",
+            "  const actionGroup = li.querySelector(\".action-group\");",
+            "  if (!actionGroup) return;",
+            "  const safeUrl = getSafeSourceUrlClient(nextMeta);",
+            "  let linkEl = actionGroup.querySelector(\"a.source-link-btn\");",
+            "  if (safeUrl) {",
+            "    if (!linkEl) {",
+            "      linkEl = document.createElement(\"a\");",
+            "      linkEl.className = \"source-link-btn\";",
+            "      linkEl.target = \"_blank\";",
+            "      linkEl.rel = \"noopener noreferrer\";",
+            "      linkEl.title = \"원본 링크 새 창 열기\";",
+            "      linkEl.innerHTML = `<svg class=\"chain-icon\" viewBox=\"0 0 16 16\" width=\"11\" height=\"11\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M6.5 9.5a3 3 0 0 0 4.24 0l2-2a3 3 0 0 0-4.24-4.24l-1 1\"/><path d=\"M9.5 6.5a3 3 0 0 0-4.24 0l-2 2a3 3 0 0 0 4.24 4.24l1-1\"/></svg>원본`;",
+            "      actionGroup.appendChild(linkEl);",
+            "    }",
+            "    linkEl.href = safeUrl;",
+            "  } else if (linkEl) {",
+            "    linkEl.remove();",
+            "  }",
             "}",
             "function syncDraftMetaFromDom() {",
             "  const { metaGroupListEl } = getModalElements();",
@@ -728,6 +804,109 @@ jobs:
             "  renderDraftTagEditor();",
             "  tagNewInputEl.focus();",
             "}",
+            "async function writeClipboardSafe(text) {",
+            "  internalClipboardFallback = String(text ?? \"\");",
+            "  try {",
+            "    if (navigator.clipboard && typeof navigator.clipboard.writeText === \"function\") {",
+            "      await navigator.clipboard.writeText(internalClipboardFallback);",
+            "      return true;",
+            "    }",
+            "  } catch (e) {}",
+            "  try {",
+            "    const ta = document.createElement(\"textarea\");",
+            "    ta.value = internalClipboardFallback;",
+            "    ta.style.position = \"fixed\";",
+            "    ta.style.opacity = \"0\";",
+            "    document.body.appendChild(ta);",
+            "    ta.select();",
+            "    const ok = document.execCommand(\"copy\");",
+            "    ta.remove();",
+            "    return Boolean(ok);",
+            "  } catch (e) {",
+            "    return true;",
+            "  }",
+            "}",
+            "async function readClipboardSafe() {",
+            "  try {",
+            "    if (navigator.clipboard && typeof navigator.clipboard.readText === \"function\") {",
+            "      const txt = await navigator.clipboard.readText();",
+            "      if (typeof txt === \"string\" && txt.length > 0) return txt;",
+            "    }",
+            "  } catch (e) {}",
+            "  return internalClipboardFallback;",
+            "}",
+            "function collectCurrentMultiDraft() {",
+            "  const { dirInputEl, fileInputEl, titleInputEl, authorInputEl, tagNewInputEl } = getModalElements();",
+            "  syncDraftMetaFromDom();",
+            "  const tags = [];",
+            "  document.querySelectorAll(\"#ui-modal-tag-editor-list .ui-dialog-tag-chip-input\").forEach((inp) => {",
+            "    const v = inp.value.trim();",
+            "    if (v && !tags.includes(v)) tags.push(v);",
+            "  });",
+            "  if (tagNewInputEl && tagNewInputEl.value.trim()) {",
+            "    tagNewInputEl.value.split(/[,/]/).map((s) => s.trim()).filter(Boolean).forEach((v) => {",
+            "      if (!tags.includes(v)) tags.push(v);",
+            "    });",
+            "  }",
+            "  const customMeta = draftModalMeta",
+            "    .map((item) => ({ a: String(item.a ?? \"\").trim(), b: String(item.b ?? \"\").trim() }))",
+            "    .filter((item) => item.a || item.b);",
+            "  return {",
+            "    dirPath: dirInputEl ? dirInputEl.value : \"\",",
+            "    fileName: fileInputEl ? fileInputEl.value : \"\",",
+            "    title: titleInputEl ? titleInputEl.value : \"\",",
+            "    author: authorInputEl ? authorInputEl.value : \"\",",
+            "    tags,",
+            "    customMeta",
+            "  };",
+            "}",
+            "async function handleModalCopyClick() {",
+            "  const { inputEl, messageEl } = getModalElements();",
+            "  if (activeModalMode === \"multi\") {",
+            "    const payload = collectCurrentMultiDraft();",
+            "    await writeClipboardSafe(JSON.stringify(payload));",
+            "  } else if (activeModalMode === \"prompt\" && inputEl) {",
+            "    await writeClipboardSafe(inputEl.value);",
+            "  } else if (messageEl) {",
+            "    await writeClipboardSafe(messageEl.textContent || \"\");",
+            "  }",
+            "}",
+            "async function handleModalPasteClick() {",
+            "  const { inputEl, dirInputEl, fileInputEl, titleInputEl, authorInputEl, tagNewInputEl } = getModalElements();",
+            "  const raw = await readClipboardSafe();",
+            "  if (!raw) return;",
+            "  if (activeModalMode === \"multi\") {",
+            "    try {",
+            "      const parsed = JSON.parse(raw);",
+            "      if (parsed && typeof parsed === \"object\") {",
+            "        if (dirInputEl && typeof parsed.dirPath === \"string\") dirInputEl.value = parsed.dirPath;",
+            "        if (fileInputEl && typeof parsed.fileName === \"string\") fileInputEl.value = parsed.fileName;",
+            "        if (titleInputEl && typeof parsed.title === \"string\") titleInputEl.value = parsed.title;",
+            "        if (authorInputEl && typeof parsed.author === \"string\") authorInputEl.value = parsed.author;",
+            "        if (Array.isArray(parsed.tags)) {",
+            "          draftModalTags = normalizeTagList(parsed.tags);",
+            "          renderDraftTagEditor();",
+            "        }",
+            "        if (Array.isArray(parsed.customMeta)) {",
+            "          draftModalMeta = buildInitialDraftMeta(parsed.customMeta);",
+            "          renderDraftMetaEditor();",
+            "        }",
+            "        return;",
+            "      }",
+            "    } catch (e) {}",
+            "    const activeEl = document.activeElement;",
+            "    if (activeEl && activeEl.tagName === \"INPUT\" && activeEl.closest(\"#ui-modal-dialog\")) {",
+            "      activeEl.value = raw;",
+            "      activeEl.dispatchEvent(new Event(\"input\", { bubbles: true }));",
+            "    } else if (tagNewInputEl) {",
+            "      tagNewInputEl.value = raw;",
+            "      addDraftTagsFromInput();",
+            "    }",
+            "  } else if (activeModalMode === \"prompt\" && inputEl) {",
+            "    inputEl.value = raw;",
+            "    inputEl.focus();",
+            "  }",
+            "}",
             "function applyDialogAlignment(align) {",
             "  const { actionsEl, flipBtn } = getModalElements();",
             "  const isLeft = align === \"left\";",
@@ -739,19 +918,20 @@ jobs:
             "  }",
             "}",
             "function initDialogSystem() {",
-            "  const { dialog, form, tagNewInputEl, tagAddBtn, tagClearAllBtn, metaAddBtn, cancelBtn, flipBtn } = getModalElements();",
+            "  const { dialog, form, tagNewInputEl, tagAddBtn, tagClearAllBtn, metaAddBtn, cancelBtn, copyBtn, pasteBtn, flipBtn } = getModalElements();",
             "  if (!dialog || !form || !cancelBtn) return;",
             "  let savedAlign = \"right\";",
             "  try {",
             "    savedAlign = localStorage.getItem(DIALOG_ALIGN_KEY) === \"left\" ? \"left\" : \"right\";",
             "  } catch (e) {}",
             "  applyDialogAlignment(savedAlign);",
-            "  dialog.querySelectorAll(\".ui-dialog-clear-btn[data-clear-target]\").forEach((clearBtn) => {",
+            "  dialog.querySelectorAll(\".ui-dialog-x-btn[data-clear-target]\").forEach((clearBtn) => {",
             "    clearBtn.addEventListener(\"click\", () => {",
             "      const targetId = clearBtn.getAttribute(\"data-clear-target\");",
             "      const targetInput = targetId ? document.getElementById(targetId) : null;",
             "      if (targetInput) {",
             "        targetInput.value = \"\";",
+            "        targetInput.dispatchEvent(new Event(\"input\", { bubbles: true }));",
             "        targetInput.focus();",
             "      }",
             "    });",
@@ -783,6 +963,12 @@ jobs:
             "      if (lastA) lastA.focus();",
             "    });",
             "  }",
+            "  if (copyBtn) {",
+            "    copyBtn.addEventListener(\"click\", () => handleModalCopyClick());",
+            "  }",
+            "  if (pasteBtn) {",
+            "    pasteBtn.addEventListener(\"click\", () => handleModalPasteClick());",
+            "  }",
             "  if (flipBtn) {",
             "    flipBtn.addEventListener(\"click\", () => {",
             "      const { actionsEl } = getModalElements();",
@@ -801,14 +987,27 @@ jobs:
             "      dialog.close(\"cancel\");",
             "    }",
             "  });",
+            "  window.addEventListener(\"popstate\", () => {",
+            "    if (dialog.open && pushedModalHistory) {",
+            "      pushedModalHistory = false;",
+            "      closingFromPopstate = true;",
+            "      dialog.close(\"cancel\");",
+            "    }",
+            "  });",
             "  dialog.addEventListener(\"close\", () => {",
+            "    const shouldPop = pushedModalHistory && !closingFromPopstate;",
+            "    pushedModalHistory = false;",
+            "    closingFromPopstate = false;",
+            "    if (shouldPop) {",
+            "      try { history.back(); } catch (e) {}",
+            "    }",
             "    const resolve = activeDialogResolver;",
             "    activeDialogResolver = null;",
             "    if (resolve) resolve(dialog.returnValue);",
             "  });",
             "}",
             "function runModal({ mode, message, defaultValue = \"\", fields = {}, okText = \"확인\", cancelText = \"취소\", danger = false, inputType = \"text\", placeholder = \"\" }) {",
-            "  const { dialog, form, messageEl, inputEl, multiFieldsEl, dirInputEl, fileInputEl, titleInputEl, authorInputEl, tagNewInputEl, cancelBtn, okBtn } = getModalElements();",
+            "  const { dialog, form, messageEl, singleWrapEl, inputEl, multiFieldsEl, dirInputEl, fileInputEl, titleInputEl, authorInputEl, tagNewInputEl, cancelBtn, okBtn, copyBtn, pasteBtn } = getModalElements();",
             "  if (!dialog || typeof dialog.showModal !== \"function\") {",
             "    if (mode === \"prompt\") return Promise.resolve(window.prompt(message, defaultValue));",
             "    if (mode === \"confirm\") return Promise.resolve(window.confirm(message));",
@@ -821,18 +1020,23 @@ jobs:
             "    prev(\"cancel\");",
             "    if (dialog.open) dialog.close(\"cancel\");",
             "  }",
+            "  activeModalMode = mode;",
             "  messageEl.textContent = message;",
             "  okBtn.textContent = okText;",
             "  okBtn.classList.toggle(\"danger\", Boolean(danger));",
             "  cancelBtn.textContent = cancelText;",
             "  cancelBtn.style.display = mode === \"alert\" ? \"none\" : \"inline-flex\";",
+            "  if (copyBtn) copyBtn.style.display = mode === \"alert\" ? \"none\" : \"inline-flex\";",
+            "  if (pasteBtn) pasteBtn.style.display = (mode === \"prompt\" || mode === \"multi\") ? \"inline-flex\" : \"none\";",
             "  if (mode === \"prompt\") {",
+            "    if (singleWrapEl) singleWrapEl.style.display = \"flex\";",
             "    inputEl.style.display = \"block\";",
             "    multiFieldsEl.style.display = \"none\";",
             "    inputEl.type = inputType;",
             "    inputEl.placeholder = placeholder;",
             "    inputEl.value = defaultValue;",
             "  } else if (mode === \"multi\") {",
+            "    if (singleWrapEl) singleWrapEl.style.display = \"none\";",
             "    inputEl.style.display = \"none\";",
             "    multiFieldsEl.style.display = \"flex\";",
             "    if (dirInputEl) dirInputEl.value = fields.dirPath ?? \"\";",
@@ -845,6 +1049,7 @@ jobs:
             "    draftModalMeta = buildInitialDraftMeta(fields.customMeta);",
             "    renderDraftMetaEditor();",
             "  } else {",
+            "    if (singleWrapEl) singleWrapEl.style.display = \"none\";",
             "    inputEl.style.display = \"none\";",
             "    multiFieldsEl.style.display = \"none\";",
             "    inputEl.value = \"\";",
@@ -897,6 +1102,12 @@ jobs:
             "        resolve(true);",
             "      }",
             "    };",
+            "    try {",
+            "      history.pushState({ ghModalOpen: true }, \"\");",
+            "      pushedModalHistory = true;",
+            "    } catch (e) {",
+            "      pushedModalHistory = false;",
+            "    }",
             "    dialog.showModal();",
             "    dialog.scrollTop = 0;",
             "    if (mode === \"prompt\") {",
@@ -945,12 +1156,100 @@ jobs:
             "}",
             "function getHeaders(token, withJson = false) {",
             "  const h = {",
-            "    \"Authorization\": `Bearer ${token}`,",
             "    \"Accept\": \"application/vnd.github+json\",",
             "    \"X-GitHub-Api-Version\": \"2022-11-28\"",
             "  };",
+            "  if (token) h[\"Authorization\"] = `Bearer ${token}`;",
             "  if (withJson) h[\"Content-Type\"] = \"application/json\";",
             "  return h;",
+            "}",
+            "function updatePageFaviconAndTitle(stateKey, textLabel) {",
+            "  const colorMap = {",
+            "    running: \"%23bf8700\",",
+            "    success: \"%231a7f37\",",
+            "    error: \"%23cf222e\",",
+            "    idle: \"%23656d76\"",
+            "  };",
+            "  const symbolMap = {",
+            "    running: \"↻\",",
+            "    success: \"✓\",",
+            "    error: \"!\",",
+            "    idle: \"•\"",
+            "  };",
+            "  const fill = colorMap[stateKey] || colorMap.idle;",
+            "  const sym = symbolMap[stateKey] || symbolMap.idle;",
+            "  const svg = `<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 32 32\"><circle cx=\"16\" cy=\"16\" r=\"15\" fill=\"${fill}\"/><text x=\"16\" y=\"22\" text-anchor=\"middle\" font-size=\"17\" font-weight=\"700\" fill=\"%23ffffff\" font-family=\"sans-serif\">${sym}</text></svg>`;",
+            "  const href = `data:image/svg+xml,${encodeURIComponent(svg)}`;",
+            "  let linkEl = document.querySelector(\"link[rel='icon']\") || document.querySelector(\"link[rel~='icon']\");",
+            "  if (!linkEl) {",
+            "    linkEl = document.createElement(\"link\");",
+            "    linkEl.rel = \"icon\";",
+            "    linkEl.type = \"image/svg+xml\";",
+            "    document.head.appendChild(linkEl);",
+            "  }",
+            "  linkEl.href = href;",
+            "  const baseTitle = document.title.replace(/^\\[(진행중|완료|오류|확인중)\\]\\s*/, \"\");",
+            "  document.title = `[${textLabel}] ${baseTitle}`;",
+            "}",
+            "function renderWorkflowStatusBadge(stateKey, labelText, titleText) {",
+            "  const badge = document.getElementById(\"gh-actions-status\");",
+            "  if (!badge) return;",
+            "  badge.classList.remove(\"status-running\", \"status-success\", \"status-error\", \"status-idle\");",
+            "  badge.classList.add(`status-${stateKey}`);",
+            "  badge.title = titleText || labelText;",
+            "  const iconEl = badge.querySelector(\".gh-status-icon\");",
+            "  const labelEl = badge.querySelector(\".gh-status-label\");",
+            "  if (iconEl) {",
+            "    iconEl.textContent = stateKey === \"running\" ? \"⏳\" : stateKey === \"success\" ? \"✓\" : stateKey === \"error\" ? \"✕\" : \"•\";",
+            "  }",
+            "  if (labelEl) {",
+            "    labelEl.textContent = labelText;",
+            "  }",
+            "  updatePageFaviconAndTitle(stateKey, labelText);",
+            "}",
+            "async function refreshGitHubActionsStatus() {",
+            "  const { owner, repo } = getRepoInfo();",
+            "  if (!owner || !repo) {",
+            "    renderWorkflowStatusBadge(\"idle\", \"미확인\", \"저장소 정보를 확인할 수 없습니다.\");",
+            "    return;",
+            "  }",
+            "  const token = localStorage.getItem(TOKEN_KEY) || \"\";",
+            "  try {",
+            "    const res = await fetch(`https://api.github.com/repos/${owner}/${repo}/actions/runs?per_page=5`, {",
+            "      headers: getHeaders(token),",
+            "      cache: \"no-store\"",
+            "    });",
+            "    if (!res.ok) {",
+            "      renderWorkflowStatusBadge(\"idle\", \"확인불가\", `GitHub Actions 조회 실패 (${res.status})`);",
+            "      return;",
+            "    }",
+            "    const data = await res.json();",
+            "    const runs = Array.isArray(data.workflow_runs) ? data.workflow_runs : [];",
+            "    if (runs.length === 0) {",
+            "      renderWorkflowStatusBadge(\"idle\", \"대기\", \"실행 기록이 없습니다.\");",
+            "      return;",
+            "    }",
+            "    const runningRun = runs.find((r) => r.status === \"in_progress\" || r.status === \"queued\" || r.status === \"waiting\" || r.status === \"requested\");",
+            "    if (runningRun) {",
+            "      renderWorkflowStatusBadge(\"running\", \"진행중\", `워크플로우 진행 중: ${runningRun.name || \"Actions\"}`);",
+            "      if (!actionsPollTimer) {",
+            "        actionsPollTimer = setInterval(() => refreshGitHubActionsStatus(), 15000);",
+            "      }",
+            "      return;",
+            "    }",
+            "    if (actionsPollTimer) {",
+            "      clearInterval(actionsPollTimer);",
+            "      actionsPollTimer = null;",
+            "    }",
+            "    const latest = runs[0];",
+            "    if (latest.conclusion === \"success\") {",
+            "      renderWorkflowStatusBadge(\"success\", \"완료\", `최근 워크플로우 완료: ${latest.name || \"Actions\"}`);",
+            "    } else {",
+            "      renderWorkflowStatusBadge(\"error\", \"오류\", `최근 워크플로우 상태: ${latest.conclusion || latest.status || \"오류\"}`);",
+            "    }",
+            "  } catch (e) {",
+            "    renderWorkflowStatusBadge(\"idle\", \"오프라인\", \"네트워크 상태를 확인해 주세요.\");",
+            "  }",
             "}",
             "function encodeUtf8Base64(str) {",
             "  const bytes = new TextEncoder().encode(str);",
@@ -1209,6 +1508,7 @@ jobs:
             "    localStorage.setItem(TOKEN_KEY, trimmed);",
             "    await openAlertDialog(\"토큰이 브라우저 localStorage에 저장되었습니다.\");",
             "  }",
+            "  refreshGitHubActionsStatus();",
             "}",
             "async function ensureToken() {",
             "  let token = localStorage.getItem(TOKEN_KEY);",
@@ -1414,6 +1714,7 @@ jobs:
             "      }",
             "      if (metaChanged) {",
             "        syncRowInputDateUi(li, nextMeta);",
+            "        syncRowSourceLinkUi(li, nextMeta);",
             "      }",
             "      if (titleChanged || fileChanged) {",
             "        let sub = li.querySelector(\".page-title\");",
@@ -1448,6 +1749,7 @@ jobs:
             "        }",
             "      }",
             "    }",
+            "    refreshGitHubActionsStatus();",
             "    await openAlertDialog(`'${newPath}' 정보가 저장되었습니다. Pages 재배포까지 잠시 기다려 주세요.`);",
             "  } catch (err) {",
             "    await openAlertDialog(`수정 중 오류가 발생했습니다:\\n${err.message}`);",
@@ -1493,6 +1795,7 @@ jobs:
             "    }",
             "    const li = btn.closest(\"li\");",
             "    if (li) li.remove();",
+            "    refreshGitHubActionsStatus();",
             "    await openAlertDialog(`'${filePath}' 삭제가 완료되었습니다. Pages 재배포까지 잠시 기다려 주세요.`);",
             "  } catch (err) {",
             "    await openAlertDialog(`삭제 중 오류가 발생했습니다:\\n${err.message}`);",
@@ -1556,6 +1859,7 @@ jobs:
             "    }",
             "    const detailsEl = btn.closest(\"details\");",
             "    if (detailsEl) detailsEl.remove();",
+            "    refreshGitHubActionsStatus();",
             "    await openAlertDialog(`'${dirPath}' 디렉토리 삭제가 완료되었습니다. Pages 재배포까지 잠시 기다려 주세요.`);",
             "  } catch (err) {",
             "    await openAlertDialog(`디렉토리 삭제 중 오류가 발생했습니다:\\n${err.message}`);",
@@ -1630,6 +1934,7 @@ jobs:
             "        throw new Error(errData.message || `기존 파일 삭제 실패 (${f.path})`);",
             "      }",
             "    }",
+            "    refreshGitHubActionsStatus();",
             "    await openAlertDialog(`'${oldDirPath}' → '${newDirPath}' 이름 변경이 완료되었습니다. Pages 재배포까지 잠시 기다려 주세요.`);",
             "  } catch (err) {",
             "    await openAlertDialog(`이름 변경 중 오류가 발생했습니다:\\n${err.message}`);",
@@ -1640,6 +1945,7 @@ jobs:
             "initDialogSystem();",
             "initDetailsPersistence();",
             "updateTodayRelativeTimes();",
+            "refreshGitHubActionsStatus();",
             "</script>"
           ].join("\n");
 
@@ -1661,6 +1967,10 @@ jobs:
                 --accent-bg: #eef6ff;
                 --danger: #cf222e;
                 --danger-bg: #fff1f2;
+                --success: #1a7f37;
+                --success-bg: #dafbe1;
+                --warn: #9a6700;
+                --warn-bg: #fff8c5;
                 --header-h: 58px;
               }
               * { box-sizing: border-box; }
@@ -1719,6 +2029,45 @@ jobs:
               .tab-links a.active {
                 color: var(--accent);
                 background: var(--accent-bg);
+              }
+              .header-right-group {
+                display: inline-flex;
+                align-items: center;
+                gap: 6px;
+                flex-shrink: 0;
+              }
+              .gh-status-badge {
+                display: inline-flex;
+                align-items: center;
+                gap: 3px;
+                padding: 3px 7px;
+                border-radius: 999px;
+                border: 1px solid var(--border);
+                font-size: 0.68rem;
+                font-weight: 700;
+                line-height: 1.2;
+                white-space: nowrap;
+                background: var(--surface);
+                color: var(--muted);
+              }
+              .gh-status-badge.status-running {
+                color: var(--warn);
+                background: var(--warn-bg);
+                border-color: #d4a72c;
+              }
+              .gh-status-badge.status-success {
+                color: var(--success);
+                background: var(--success-bg);
+                border-color: #82c995;
+              }
+              .gh-status-badge.status-error {
+                color: var(--danger);
+                background: var(--danger-bg);
+                border-color: #f3c2c6;
+              }
+              .gh-status-icon {
+                font-size: 0.72rem;
+                line-height: 1;
               }
               .token-btn {
                 padding: 5px 10px;
@@ -1798,7 +2147,7 @@ jobs:
               .file-main {
                 display: flex;
                 flex-direction: column;
-                align-items: flex-start;
+                align-items: stretch;
                 gap: 3px;
                 min-width: 0;
                 flex: 1 1 auto;
@@ -1810,16 +2159,17 @@ jobs:
                 color: var(--muted);
                 font-variant-numeric: tabular-nums;
               }
-              .file-list a {
+              .file-list a:not(.source-link-btn) {
                 display: block;
                 color: var(--accent);
                 text-decoration: none;
                 font-weight: 700;
+                text-align: justify;
                 white-space: normal;
-                word-break: break-word;
-                overflow-wrap: anywhere;
+                word-break: keep-all;
+                overflow-wrap: break-word;
               }
-              .file-list a:hover {
+              .file-list a:not(.source-link-btn):hover {
                 text-decoration: underline;
               }
               .title-tag-row {
@@ -1868,6 +2218,7 @@ jobs:
               }
               .tag-badge::before {
                 content: "#";
+                opacity: 0.45;
               }
               .action-row {
                 display: flex;
@@ -1883,6 +2234,28 @@ jobs:
                 gap: 4px;
                 flex-wrap: wrap;
                 flex: 0 0 auto;
+              }
+              .source-link-btn {
+                display: inline-flex;
+                align-items: center;
+                gap: 3px;
+                padding: 1px 6px;
+                border: 1px solid #b6d7f8;
+                border-radius: 5px;
+                background: var(--accent-bg);
+                color: var(--accent);
+                font-size: 0.72rem;
+                font-weight: 600;
+                line-height: 1.3;
+                text-decoration: none;
+                white-space: nowrap;
+              }
+              .source-link-btn:hover {
+                filter: brightness(0.96);
+                text-decoration: none;
+              }
+              .chain-icon {
+                flex-shrink: 0;
               }
               .author-badge {
                 display: inline-flex;
@@ -2035,7 +2408,7 @@ jobs:
                 display: flex;
                 flex-direction: column;
                 gap: 12px;
-                padding: 18px 18px 0 34px;
+                padding: 18px 18px 0 46px;
               }
               .ui-dialog-message {
                 margin: 0;
@@ -2064,6 +2437,14 @@ jobs:
                 align-items: center;
                 gap: 6px;
               }
+              .ui-dialog-input-wrap {
+                position: relative;
+                display: flex;
+                align-items: center;
+                flex: 1 1 auto;
+                min-width: 0;
+                width: 100%;
+              }
               .ui-dialog-input {
                 flex: 1 1 auto;
                 min-width: 0;
@@ -2076,9 +2457,36 @@ jobs:
                 color: var(--text);
                 background: var(--bg);
               }
+              .ui-dialog-input.has-clear-icon {
+                padding-right: 28px;
+              }
               .ui-dialog-input:focus {
                 outline: 2px solid var(--accent-bg);
                 border-color: var(--accent);
+              }
+              .ui-dialog-x-btn {
+                position: absolute;
+                right: 5px;
+                top: 50%;
+                transform: translateY(-50%);
+                width: 20px;
+                height: 20px;
+                padding: 0;
+                border: none;
+                border-radius: 50%;
+                background: transparent;
+                color: var(--muted);
+                font-family: inherit;
+                font-size: 0.9rem;
+                line-height: 1;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                cursor: pointer;
+              }
+              .ui-dialog-x-btn:hover {
+                color: var(--danger);
+                background: var(--danger-bg);
               }
               .ui-dialog-clear-btn {
                 flex: 0 0 auto;
@@ -2196,7 +2604,9 @@ jobs:
                 bottom: 0;
                 z-index: 10;
                 display: flex;
+                flex-wrap: wrap;
                 justify-content: flex-end;
+                align-items: center;
                 gap: 8px;
                 margin-top: 2px;
                 padding: 10px 0;
@@ -2237,6 +2647,23 @@ jobs:
                 background: var(--danger);
                 color: #ffffff;
               }
+              .ui-dialog-emoji-btn {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                width: 28px;
+                height: 28px;
+                padding: 0;
+                border: 1px solid var(--border);
+                border-radius: 7px;
+                background: var(--surface);
+                font-size: 0.82rem;
+                line-height: 1;
+                cursor: pointer;
+              }
+              .ui-dialog-emoji-btn:hover {
+                background: #eef1f4;
+              }
               .ui-dialog-flip-btn {
                 width: 100%;
                 margin-bottom: 18px;
@@ -2258,8 +2685,11 @@ jobs:
                 :root { --header-h: 54px; }
                 body { padding: calc(var(--header-h) + 14px) 10px 36px; font-size: 15px; }
                 .tabs { padding: 0 10px; }
+                .tab-links a { padding: 5px 10px; font-size: 0.86rem; }
+                .gh-status-badge { padding: 2px 6px; font-size: 0.64rem; }
+                .token-btn { padding: 4px 8px; font-size: 0.72rem; }
                 h1 { font-size: 1.2rem; }
-                .ui-dialog-form { padding: 14px 12px 0 28px; }
+                .ui-dialog-form { padding: 14px 12px 0 38px; }
                 .ui-dialog-meta-input-a { flex: 0 0 72px; width: 72px; min-width: 56px; }
                 .file-list li {
                   padding: 6px 2px;
@@ -2296,7 +2726,7 @@ jobs:
                 .date {
                   font-size: 0.73rem;
                 }
-                .del-btn, .rename-btn, .rename-file-btn {
+                .del-btn, .rename-btn, .rename-file-btn, .source-link-btn {
                   padding: 1px 5px;
                   font-size: 0.7rem;
                 }
