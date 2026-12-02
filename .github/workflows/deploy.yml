@@ -431,8 +431,7 @@ jobs:
             '        <div class="ui-dialog-meta-header">',
             '          <span class="ui-dialog-label">사용자 정의 메타 정보</span>',
             '          <div class="ui-dialog-meta-step-btns">',
-            '            <button type="button" id="ui-modal-meta-add-btn" class="ui-dialog-clear-btn" title="메타 그룹 추가">+</button>',
-            '            <button type="button" id="ui-modal-meta-pop-btn" class="ui-dialog-clear-btn" title="마지막 메타 그룹 제거">-</button>',
+            '            <button type="button" id="ui-modal-meta-add-btn" class="ui-dialog-clear-btn" title="메타 그룹 추가">추가</button>',
             '          </div>',
             '        </div>',
             '        <div id="ui-modal-meta-group-list" class="ui-dialog-meta-list"></div>',
@@ -452,6 +451,7 @@ jobs:
             'const TOKEN_KEY = "gh_pages_delete_token";',
             'const DETAILS_STATE_PREFIX = "gh_pages_details_state:";',
             'const DIALOG_ALIGN_KEY = "gh_pages_dialog_align";',
+            'const DEFAULT_META_KEYS = ["입력", "원본"];',
             "let activeDialogResolver = null;",
             "let draftModalTags = [];",
             "let draftModalMeta = [];",
@@ -470,13 +470,23 @@ jobs:
             "  const tagClearAllBtn = document.getElementById(\"ui-modal-tag-clear-all-btn\");",
             "  const tagEditorListEl = document.getElementById(\"ui-modal-tag-editor-list\");",
             "  const metaAddBtn = document.getElementById(\"ui-modal-meta-add-btn\");",
-            "  const metaPopBtn = document.getElementById(\"ui-modal-meta-pop-btn\");",
             "  const metaGroupListEl = document.getElementById(\"ui-modal-meta-group-list\");",
             "  const actionsEl = document.getElementById(\"ui-modal-actions\");",
             "  const cancelBtn = document.getElementById(\"ui-modal-cancel\");",
             "  const okBtn = document.getElementById(\"ui-modal-ok\");",
             "  const flipBtn = document.getElementById(\"ui-modal-flip-btn\");",
-            "  return { dialog, form, messageEl, inputEl, multiFieldsEl, dirInputEl, fileInputEl, titleInputEl, authorInputEl, tagNewInputEl, tagAddBtn, tagClearAllBtn, tagEditorListEl, metaAddBtn, metaPopBtn, metaGroupListEl, actionsEl, cancelBtn, okBtn, flipBtn };",
+            "  return { dialog, form, messageEl, inputEl, multiFieldsEl, dirInputEl, fileInputEl, titleInputEl, authorInputEl, tagNewInputEl, tagAddBtn, tagClearAllBtn, tagEditorListEl, metaAddBtn, metaGroupListEl, actionsEl, cancelBtn, okBtn, flipBtn };",
+            "}",
+            "function getTodayKstIsoDate() {",
+            "  const parts = new Intl.DateTimeFormat(\"ko-KR\", {",
+            "    timeZone: \"Asia/Seoul\",",
+            "    year: \"numeric\",",
+            "    month: \"2-digit\",",
+            "    day: \"2-digit\"",
+            "  }).formatToParts(new Date());",
+            "  const map = {};",
+            "  for (const p of parts) map[p.type] = p.value;",
+            "  return `${map.year}-${map.month}-${map.day}`;",
             "}",
             "function normalizeTagList(rawTags) {",
             "  const arr = Array.isArray(rawTags) ? rawTags : [];",
@@ -501,6 +511,26 @@ jobs:
             "    }",
             "  }",
             "  return result;",
+            "}",
+            "function buildInitialDraftMeta(rawMeta) {",
+            "  const existing = normalizeCustomMetaList(rawMeta);",
+            "  const merged = [];",
+            "  const usedIndices = new Set();",
+            "  for (const defKey of DEFAULT_META_KEYS) {",
+            "    const foundIdx = existing.findIndex((item, idx) => !usedIndices.has(idx) && item.a === defKey);",
+            "    if (foundIdx !== -1) {",
+            "      usedIndices.add(foundIdx);",
+            "      merged.push({ a: defKey, b: existing[foundIdx].b ?? \"\" });",
+            "    } else {",
+            "      merged.push({ a: defKey, b: \"\" });",
+            "    }",
+            "  }",
+            "  existing.forEach((item, idx) => {",
+            "    if (!usedIndices.has(idx)) {",
+            "      merged.push({ a: item.a ?? \"\", b: item.b ?? \"\" });",
+            "    }",
+            "  });",
+            "  return merged;",
             "}",
             "function formatKstDotWeekdayClient(rawValue) {",
             "  const str = String(rawValue || \"\").trim();",
@@ -562,13 +592,16 @@ jobs:
             "  if (draftModalMeta.length === 0) {",
             "    const emptySpan = document.createElement(\"span\");",
             "    emptySpan.className = \"ui-dialog-tag-empty\";",
-            "    emptySpan.textContent = \"+ 버튼으로 메타 그룹을 추가하세요.\";",
+            "    emptySpan.textContent = \"추가 버튼으로 메타 그룹을 추가하세요.\";",
             "    metaGroupListEl.appendChild(emptySpan);",
             "    return;",
             "  }",
             "  draftModalMeta.forEach((group, idx) => {",
             "    const row = document.createElement(\"div\");",
             "    row.className = \"ui-dialog-meta-row\";",
+            "    const trimmedA = String(group.a ?? \"\").trim();",
+            "    const isDefaultKey = DEFAULT_META_KEYS.includes(trimmedA);",
+            "    const isInputKey = trimmedA === \"입력\";",
             "    const inputA = document.createElement(\"input\");",
             "    inputA.type = \"text\";",
             "    inputA.className = \"ui-dialog-input ui-dialog-meta-input-a\";",
@@ -589,19 +622,46 @@ jobs:
             "    inputB.addEventListener(\"input\", () => {",
             "      if (draftModalMeta[idx]) draftModalMeta[idx].b = inputB.value;",
             "    });",
-            "    const delBtn = document.createElement(\"button\");",
-            "    delBtn.type = \"button\";",
-            "    delBtn.className = \"ui-dialog-clear-btn ui-dialog-meta-del-btn\";",
-            "    delBtn.textContent = \"삭제\";",
-            "    delBtn.title = `메타 그룹 ${idx + 1} 삭제`;",
-            "    delBtn.addEventListener(\"click\", () => {",
-            "      syncDraftMetaFromDom();",
-            "      draftModalMeta.splice(idx, 1);",
-            "      renderDraftMetaEditor();",
-            "    });",
             "    row.appendChild(inputA);",
             "    row.appendChild(inputB);",
-            "    row.appendChild(delBtn);",
+            "    if (isInputKey) {",
+            "      const todayBtn = document.createElement(\"button\");",
+            "      todayBtn.type = \"button\";",
+            "      todayBtn.className = \"ui-dialog-clear-btn\";",
+            "      todayBtn.textContent = \"오늘\";",
+            "      todayBtn.title = \"오늘 날짜(한국 표준시) 입력\";",
+            "      todayBtn.addEventListener(\"click\", () => {",
+            "        const todayIso = getTodayKstIsoDate();",
+            "        inputB.value = todayIso;",
+            "        if (draftModalMeta[idx]) draftModalMeta[idx].b = todayIso;",
+            "        inputB.focus();",
+            "      });",
+            "      row.appendChild(todayBtn);",
+            "    } else if (isDefaultKey) {",
+            "      const clearBBtn = document.createElement(\"button\");",
+            "      clearBBtn.type = \"button\";",
+            "      clearBBtn.className = \"ui-dialog-clear-btn ui-dialog-meta-del-btn\";",
+            "      clearBBtn.textContent = \"삭제\";",
+            "      clearBBtn.title = `${trimmedA} 값(B)만 지우기`;",
+            "      clearBBtn.addEventListener(\"click\", () => {",
+            "        inputB.value = \"\";",
+            "        if (draftModalMeta[idx]) draftModalMeta[idx].b = \"\";",
+            "        inputB.focus();",
+            "      });",
+            "      row.appendChild(clearBBtn);",
+            "    } else {",
+            "      const delBtn = document.createElement(\"button\");",
+            "      delBtn.type = \"button\";",
+            "      delBtn.className = \"ui-dialog-clear-btn ui-dialog-meta-del-btn\";",
+            "      delBtn.textContent = \"삭제\";",
+            "      delBtn.title = `메타 그룹 ${idx + 1} 삭제`;",
+            "      delBtn.addEventListener(\"click\", () => {",
+            "        syncDraftMetaFromDom();",
+            "        draftModalMeta.splice(idx, 1);",
+            "        renderDraftMetaEditor();",
+            "      });",
+            "      row.appendChild(delBtn);",
+            "    }",
             "    metaGroupListEl.appendChild(row);",
             "  });",
             "}",
@@ -679,7 +739,7 @@ jobs:
             "  }",
             "}",
             "function initDialogSystem() {",
-            "  const { dialog, form, tagNewInputEl, tagAddBtn, tagClearAllBtn, metaAddBtn, metaPopBtn, cancelBtn, flipBtn } = getModalElements();",
+            "  const { dialog, form, tagNewInputEl, tagAddBtn, tagClearAllBtn, metaAddBtn, cancelBtn, flipBtn } = getModalElements();",
             "  if (!dialog || !form || !cancelBtn) return;",
             "  let savedAlign = \"right\";",
             "  try {",
@@ -721,15 +781,6 @@ jobs:
             "      const { metaGroupListEl } = getModalElements();",
             "      const lastA = metaGroupListEl ? metaGroupListEl.querySelector(\".ui-dialog-meta-row:last-child .ui-dialog-meta-input-a\") : null;",
             "      if (lastA) lastA.focus();",
-            "    });",
-            "  }",
-            "  if (metaPopBtn) {",
-            "    metaPopBtn.addEventListener(\"click\", () => {",
-            "      syncDraftMetaFromDom();",
-            "      if (draftModalMeta.length > 0) {",
-            "        draftModalMeta.pop();",
-            "        renderDraftMetaEditor();",
-            "      }",
             "    });",
             "  }",
             "  if (flipBtn) {",
@@ -791,7 +842,7 @@ jobs:
             "    if (tagNewInputEl) tagNewInputEl.value = \"\";",
             "    draftModalTags = normalizeTagList(fields.tags);",
             "    renderDraftTagEditor();",
-            "    draftModalMeta = normalizeCustomMetaList(fields.customMeta);",
+            "    draftModalMeta = buildInitialDraftMeta(fields.customMeta);",
             "    renderDraftMetaEditor();",
             "  } else {",
             "    inputEl.style.display = \"none\";",
@@ -847,6 +898,7 @@ jobs:
             "      }",
             "    };",
             "    dialog.showModal();",
+            "    dialog.scrollTop = 0;",
             "    if (mode === \"prompt\") {",
             "      setTimeout(() => {",
             "        inputEl.focus();",
@@ -952,7 +1004,7 @@ jobs:
             "  const bodyOpen = bodyMatch[1];",
             "  const bodyInner = bodyMatch[2];",
             "  const bodyClose = bodyMatch[3];",
-            "  const existingUlMatch = /<ul\\b[^>]*\\bmeta(?:\\s*=|\\s|\\/? >)[\\s\\S]*?<\\/ul>/i.exec(bodyInner) || /<ul\\b[^>]*\\bmeta(?:\\s*=|\\s|\\/?>)[\\s\\S]*?<\\/ul>/i.exec(bodyInner);",
+            "  const existingUlMatch = /<ul\\b[^>]*\\bmeta(?:\\s*=|\\s|\\/?>)[\\s\\S]*?<\\/ul>/i.exec(bodyInner);",
             "  let nextBodyInner = bodyInner;",
             "  if (cleanMeta.length === 0) {",
             "    nextBodyInner = removeAllMatchingUlInBody(bodyInner, \"meta\");",
@@ -1965,6 +2017,7 @@ jobs:
               }
               dialog.ui-dialog {
                 width: min(460px, calc(100vw - 24px));
+                max-height: calc(100dvh - 32px);
                 margin: auto;
                 padding: 0;
                 border: 1px solid var(--border);
@@ -1972,6 +2025,7 @@ jobs:
                 background: var(--bg);
                 color: var(--text);
                 box-shadow: 0 12px 32px rgba(31, 35, 40, 0.18);
+                overflow-y: auto;
               }
               dialog.ui-dialog::backdrop {
                 background: rgba(31, 35, 40, 0.45);
@@ -1981,7 +2035,7 @@ jobs:
                 display: flex;
                 flex-direction: column;
                 gap: 12px;
-                padding: 18px;
+                padding: 18px 18px 0 34px;
               }
               .ui-dialog-message {
                 margin: 0;
@@ -2138,10 +2192,16 @@ jobs:
                 color: var(--danger);
               }
               .ui-dialog-actions {
+                position: sticky;
+                bottom: 0;
+                z-index: 10;
                 display: flex;
                 justify-content: flex-end;
                 gap: 8px;
                 margin-top: 2px;
+                padding: 10px 0;
+                background: var(--bg);
+                border-top: 1px solid #eef1f4;
               }
               .ui-dialog-actions.align-left {
                 justify-content: flex-start;
@@ -2179,6 +2239,7 @@ jobs:
               }
               .ui-dialog-flip-btn {
                 width: 100%;
+                margin-bottom: 18px;
                 padding: 6px 12px;
                 border: 1px dashed var(--border);
                 border-radius: 8px;
@@ -2198,6 +2259,7 @@ jobs:
                 body { padding: calc(var(--header-h) + 14px) 10px 36px; font-size: 15px; }
                 .tabs { padding: 0 10px; }
                 h1 { font-size: 1.2rem; }
+                .ui-dialog-form { padding: 14px 12px 0 28px; }
                 .ui-dialog-meta-input-a { flex: 0 0 72px; width: 72px; min-width: 56px; }
                 .file-list li {
                   padding: 6px 2px;
