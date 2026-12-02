@@ -151,9 +151,34 @@ jobs:
               anchorEndIndex,
               fullMatch: "",
               tagName: "ul",
-              attrs: ' tag',
+              attrs: " tag",
               innerHtml: ""
             };
+          }
+
+          function extractCustomMetaFromHtmlContent(content) {
+            try {
+              const bodyMatch = /<body\b[^>]*>([\s\S]*?)<\/body>/i.exec(content);
+              if (!bodyMatch || !bodyMatch[1]) return [];
+              const ulMatch = /<ul\b[^>]*\bmeta(?:\s*=|\s|\/?>)([\s\S]*?)<\/ul>/i.exec(bodyMatch[1]);
+              if (!ulMatch || !ulMatch[1]) return [];
+              const liMatches = ulMatch[1].match(/<li\b[^>]*>[\s\S]*?<\/li>/gi) || [];
+              const items = [];
+              for (const li of liMatches) {
+                const openTagMatch = /^<li\b([^>]*)>([\s\S]*)<\/li>$/i.exec(li);
+                if (!openTagMatch) continue;
+                const attrsStr = openTagMatch[1] || "";
+                const aAttrMatch = /\ba\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i.exec(attrsStr);
+                const rawA = aAttrMatch ? (aAttrMatch[1] ?? aAttrMatch[2] ?? aAttrMatch[3] ?? "") : "";
+                const aVal = decodeHtmlEntities(rawA).trim();
+                const bVal = decodeHtmlEntities(String(openTagMatch[2] || "").replace(/<[^>]*>/g, "")).trim();
+                if (aVal || bVal) {
+                  items.push({ a: aVal, b: bVal });
+                }
+              }
+              return items;
+            } catch (e) {}
+            return [];
           }
 
           function extractTagsFromHtmlContent(content) {
@@ -198,9 +223,10 @@ jobs:
               }
 
               const tags = extractTagsFromHtmlContent(content);
-              return { pageTitle, author, tags };
+              const customMeta = extractCustomMetaFromHtmlContent(content);
+              return { pageTitle, author, tags, customMeta };
             } catch (e) {}
-            return { pageTitle: "", author: "", tags: [] };
+            return { pageTitle: "", author: "", tags: [], customMeta: [] };
           }
 
           function escapeAttr(str) {
@@ -245,6 +271,7 @@ jobs:
             pageTitle,
             author = "",
             tags = [],
+            customMeta = [],
             repoPath,
             mtime,
             openInNewTab,
@@ -266,8 +293,9 @@ jobs:
             const isToday = dayStr === todayKstStr;
             const displayTime = isToday ? formatRelativeToday(mtime, nowDate) : formatKst(mtime);
             const tagsJsonAttr = escapeAttr(JSON.stringify(Array.isArray(tags) ? tags : []));
+            const metaJsonAttr = escapeAttr(JSON.stringify(Array.isArray(customMeta) ? customMeta : []));
 
-            const editBtnHtml = `<button type="button" class="rename-file-btn" data-path="${escapeAttr(repoPath)}" data-file="${escapeAttr(fileName)}" data-title="${escapeAttr(pageTitle || "")}" data-author="${escapeAttr(author || "")}" data-tags="${tagsJsonAttr}" data-allow-title="${allowTitleEdit ? "1" : "0"}" data-allow-author="${allowAuthorEdit ? "1" : "0"}" onclick="editHtmlItem(this)" title="경로, 파일명, 제목, 저자, 태그 수정">수정</button>`;
+            const editBtnHtml = `<button type="button" class="rename-file-btn" data-path="${escapeAttr(repoPath)}" data-file="${escapeAttr(fileName)}" data-title="${escapeAttr(pageTitle || "")}" data-author="${escapeAttr(author || "")}" data-tags="${tagsJsonAttr}" data-meta="${metaJsonAttr}" data-allow-title="${allowTitleEdit ? "1" : "0"}" data-allow-author="${allowAuthorEdit ? "1" : "0"}" onclick="editHtmlItem(this)" title="경로, 파일명, 제목, 저자, 태그, 사용자 정의 메타 정보 수정">수정</button>`;
 
             return `<li>
               <div class="row-content">
@@ -335,6 +363,16 @@ jobs:
             '        </div>',
             '        <div id="ui-modal-tag-editor-list" class="ui-dialog-tag-list"></div>',
             '      </div>',
+            '      <div class="ui-dialog-field">',
+            '        <div class="ui-dialog-meta-header">',
+            '          <span class="ui-dialog-label">사용자 정의 메타 정보</span>',
+            '          <div class="ui-dialog-meta-step-btns">',
+            '            <button type="button" id="ui-modal-meta-add-btn" class="ui-dialog-clear-btn" title="메타 그룹 추가">+</button>',
+            '            <button type="button" id="ui-modal-meta-pop-btn" class="ui-dialog-clear-btn" title="마지막 메타 그룹 제거">-</button>',
+            '          </div>',
+            '        </div>',
+            '        <div id="ui-modal-meta-group-list" class="ui-dialog-meta-list"></div>',
+            '      </div>',
             '    </div>',
             '    <div id="ui-modal-actions" class="ui-dialog-actions">',
             '      <button type="button" id="ui-modal-cancel" class="ui-dialog-btn">취소</button>',
@@ -352,6 +390,7 @@ jobs:
             'const DIALOG_ALIGN_KEY = "gh_pages_dialog_align";',
             "let activeDialogResolver = null;",
             "let draftModalTags = [];",
+            "let draftModalMeta = [];",
             "function getModalElements() {",
             "  const dialog = document.getElementById(\"ui-modal-dialog\");",
             "  const form = document.getElementById(\"ui-modal-form\");",
@@ -366,11 +405,14 @@ jobs:
             "  const tagAddBtn = document.getElementById(\"ui-modal-tag-add-btn\");",
             "  const tagClearAllBtn = document.getElementById(\"ui-modal-tag-clear-all-btn\");",
             "  const tagEditorListEl = document.getElementById(\"ui-modal-tag-editor-list\");",
+            "  const metaAddBtn = document.getElementById(\"ui-modal-meta-add-btn\");",
+            "  const metaPopBtn = document.getElementById(\"ui-modal-meta-pop-btn\");",
+            "  const metaGroupListEl = document.getElementById(\"ui-modal-meta-group-list\");",
             "  const actionsEl = document.getElementById(\"ui-modal-actions\");",
             "  const cancelBtn = document.getElementById(\"ui-modal-cancel\");",
             "  const okBtn = document.getElementById(\"ui-modal-ok\");",
             "  const flipBtn = document.getElementById(\"ui-modal-flip-btn\");",
-            "  return { dialog, form, messageEl, inputEl, multiFieldsEl, dirInputEl, fileInputEl, titleInputEl, authorInputEl, tagNewInputEl, tagAddBtn, tagClearAllBtn, tagEditorListEl, actionsEl, cancelBtn, okBtn, flipBtn };",
+            "  return { dialog, form, messageEl, inputEl, multiFieldsEl, dirInputEl, fileInputEl, titleInputEl, authorInputEl, tagNewInputEl, tagAddBtn, tagClearAllBtn, tagEditorListEl, metaAddBtn, metaPopBtn, metaGroupListEl, actionsEl, cancelBtn, okBtn, flipBtn };",
             "}",
             "function normalizeTagList(rawTags) {",
             "  const arr = Array.isArray(rawTags) ? rawTags : [];",
@@ -382,6 +424,82 @@ jobs:
             "    }",
             "  }",
             "  return result;",
+            "}",
+            "function normalizeCustomMetaList(rawMeta) {",
+            "  const arr = Array.isArray(rawMeta) ? rawMeta : [];",
+            "  const result = [];",
+            "  for (const item of arr) {",
+            "    if (!item || typeof item !== \"object\") continue;",
+            "    const a = String(item.a ?? \"\").trim();",
+            "    const b = String(item.b ?? \"\").trim();",
+            "    if (a || b) {",
+            "      result.push({ a, b });",
+            "    }",
+            "  }",
+            "  return result;",
+            "}",
+            "function syncDraftMetaFromDom() {",
+            "  const { metaGroupListEl } = getModalElements();",
+            "  if (!metaGroupListEl) return;",
+            "  const rows = Array.from(metaGroupListEl.querySelectorAll(\".ui-dialog-meta-row\"));",
+            "  draftModalMeta = rows.map((row) => {",
+            "    const inpA = row.querySelector(\".ui-dialog-meta-input-a\");",
+            "    const inpB = row.querySelector(\".ui-dialog-meta-input-b\");",
+            "    return {",
+            "      a: inpA ? inpA.value : \"\",",
+            "      b: inpB ? inpB.value : \"\"",
+            "    };",
+            "  });",
+            "}",
+            "function renderDraftMetaEditor() {",
+            "  const { metaGroupListEl } = getModalElements();",
+            "  if (!metaGroupListEl) return;",
+            "  metaGroupListEl.innerHTML = \"\";",
+            "  if (draftModalMeta.length === 0) {",
+            "    const emptySpan = document.createElement(\"span\");",
+            "    emptySpan.className = \"ui-dialog-tag-empty\";",
+            "    emptySpan.textContent = \"+ 버튼으로 메타 그룹을 추가하세요.\";",
+            "    metaGroupListEl.appendChild(emptySpan);",
+            "    return;",
+            "  }",
+            "  draftModalMeta.forEach((group, idx) => {",
+            "    const row = document.createElement(\"div\");",
+            "    row.className = \"ui-dialog-meta-row\";",
+            "    const inputA = document.createElement(\"input\");",
+            "    inputA.type = \"text\";",
+            "    inputA.className = \"ui-dialog-input ui-dialog-meta-input-a\";",
+            "    inputA.placeholder = \"A\";",
+            "    inputA.autocomplete = \"off\";",
+            "    inputA.value = group.a ?? \"\";",
+            "    inputA.setAttribute(\"aria-label\", `메타 그룹 ${idx + 1} A`);",
+            "    inputA.addEventListener(\"input\", () => {",
+            "      if (draftModalMeta[idx]) draftModalMeta[idx].a = inputA.value;",
+            "    });",
+            "    const inputB = document.createElement(\"input\");",
+            "    inputB.type = \"text\";",
+            "    inputB.className = \"ui-dialog-input ui-dialog-meta-input-b\";",
+            "    inputB.placeholder = \"B\";",
+            "    inputB.autocomplete = \"off\";",
+            "    inputB.value = group.b ?? \"\";",
+            "    inputB.setAttribute(\"aria-label\", `메타 그룹 ${idx + 1} B`);",
+            "    inputB.addEventListener(\"input\", () => {",
+            "      if (draftModalMeta[idx]) draftModalMeta[idx].b = inputB.value;",
+            "    });",
+            "    const delBtn = document.createElement(\"button\");",
+            "    delBtn.type = \"button\";",
+            "    delBtn.className = \"ui-dialog-clear-btn ui-dialog-meta-del-btn\";",
+            "    delBtn.textContent = \"삭제\";",
+            "    delBtn.title = `메타 그룹 ${idx + 1} 삭제`;",
+            "    delBtn.addEventListener(\"click\", () => {",
+            "      syncDraftMetaFromDom();",
+            "      draftModalMeta.splice(idx, 1);",
+            "      renderDraftMetaEditor();",
+            "    });",
+            "    row.appendChild(inputA);",
+            "    row.appendChild(inputB);",
+            "    row.appendChild(delBtn);",
+            "    metaGroupListEl.appendChild(row);",
+            "  });",
             "}",
             "function renderDraftTagEditor() {",
             "  const { tagEditorListEl } = getModalElements();",
@@ -457,7 +575,7 @@ jobs:
             "  }",
             "}",
             "function initDialogSystem() {",
-            "  const { dialog, form, tagNewInputEl, tagAddBtn, tagClearAllBtn, cancelBtn, flipBtn } = getModalElements();",
+            "  const { dialog, form, tagNewInputEl, tagAddBtn, tagClearAllBtn, metaAddBtn, metaPopBtn, cancelBtn, flipBtn } = getModalElements();",
             "  if (!dialog || !form || !cancelBtn) return;",
             "  let savedAlign = \"right\";",
             "  try {",
@@ -489,6 +607,25 @@ jobs:
             "    tagClearAllBtn.addEventListener(\"click\", () => {",
             "      draftModalTags = [];",
             "      renderDraftTagEditor();",
+            "    });",
+            "  }",
+            "  if (metaAddBtn) {",
+            "    metaAddBtn.addEventListener(\"click\", () => {",
+            "      syncDraftMetaFromDom();",
+            "      draftModalMeta.push({ a: \"\", b: \"\" });",
+            "      renderDraftMetaEditor();",
+            "      const { metaGroupListEl } = getModalElements();",
+            "      const lastA = metaGroupListEl ? metaGroupListEl.querySelector(\".ui-dialog-meta-row:last-child .ui-dialog-meta-input-a\") : null;",
+            "      if (lastA) lastA.focus();",
+            "    });",
+            "  }",
+            "  if (metaPopBtn) {",
+            "    metaPopBtn.addEventListener(\"click\", () => {",
+            "      syncDraftMetaFromDom();",
+            "      if (draftModalMeta.length > 0) {",
+            "        draftModalMeta.pop();",
+            "        renderDraftMetaEditor();",
+            "      }",
             "    });",
             "  }",
             "  if (flipBtn) {",
@@ -550,6 +687,8 @@ jobs:
             "    if (tagNewInputEl) tagNewInputEl.value = \"\";",
             "    draftModalTags = normalizeTagList(fields.tags);",
             "    renderDraftTagEditor();",
+            "    draftModalMeta = normalizeCustomMetaList(fields.customMeta);",
+            "    renderDraftMetaEditor();",
             "  } else {",
             "    inputEl.style.display = \"none\";",
             "    multiFieldsEl.style.display = \"none\";",
@@ -559,6 +698,9 @@ jobs:
             "    e.preventDefault();",
             "    if (mode === \"multi\" && tagNewInputEl && tagNewInputEl.value.trim()) {",
             "      addDraftTagsFromInput();",
+            "    }",
+            "    if (mode === \"multi\") {",
+            "      syncDraftMetaFromDom();",
             "    }",
             "    dialog.close(\"confirm\");",
             "  };",
@@ -575,12 +717,23 @@ jobs:
             "            const v = inp.value.trim();",
             "            if (v && !collected.includes(v)) collected.push(v);",
             "          });",
+            "          const collectedMeta = [];",
+            "          document.querySelectorAll(\"#ui-modal-meta-group-list .ui-dialog-meta-row\").forEach((row) => {",
+            "            const inpA = row.querySelector(\".ui-dialog-meta-input-a\");",
+            "            const inpB = row.querySelector(\".ui-dialog-meta-input-b\");",
+            "            const a = inpA ? inpA.value.trim() : \"\";",
+            "            const b = inpB ? inpB.value.trim() : \"\";",
+            "            if (a || b) {",
+            "              collectedMeta.push({ a, b });",
+            "            }",
+            "          });",
             "          resolve({",
             "            dirPath: dirInputEl ? dirInputEl.value : \"\",",
             "            fileName: fileInputEl.value,",
             "            title: titleInputEl.value,",
             "            author: authorInputEl.value,",
-            "            tags: collected",
+            "            tags: collected,",
+            "            customMeta: collectedMeta",
             "          });",
             "        }",
             "      } else if (mode === \"confirm\") {",
@@ -666,6 +819,50 @@ jobs:
             "    .replace(/</g, \"&lt;\")",
             "    .replace(/>/g, \"&gt;\")",
             "    .replace(/\"/g, \"&quot;\");",
+            "}",
+            "function applyUpdatedCustomMetaToHtml(html, nextMeta) {",
+            "  const cleanMeta = normalizeCustomMetaList(nextMeta);",
+            "  const bodyMatch = /(<body\\b[^>]*>)([\\s\\S]*?)(<\\/body>)/i.exec(html);",
+            "  if (!bodyMatch) return html;",
+            "  const bodyOpen = bodyMatch[1];",
+            "  const bodyInner = bodyMatch[2];",
+            "  const bodyClose = bodyMatch[3];",
+            "  const existingUlMatch = /<ul\\b[^>]*\\bmeta(?:\\s*=|\\s|\\/? >)[\\s\\S]*?<\\/ul>/i.exec(bodyInner);",
+            "  let nextBodyInner = bodyInner;",
+            "  if (cleanMeta.length === 0) {",
+            "    if (existingUlMatch) {",
+            "      const start = existingUlMatch.index;",
+            "      const end = start + existingUlMatch[0].length;",
+            "      nextBodyInner = bodyInner.slice(0, start) + bodyInner.slice(end);",
+            "    }",
+            "  } else {",
+            "    const lis = cleanMeta",
+            "      .map((item) => `    <li a=\"${escapeHtmlText(item.a)}\">${escapeHtmlText(item.b)}</li>`)",
+            "      .join(\"\\n\");",
+            "    if (existingUlMatch) {",
+            "      const start = existingUlMatch.index;",
+            "      const end = start + existingUlMatch[0].length;",
+            "      const parsed = /^<ul\\b([^>]*)>[\\s\\S]*<\\/ul>$/i.exec(existingUlMatch[0]);",
+            "      const rawAttrs = parsed ? parsed[1] : \"\";",
+            "      const finalAttrs = /\\bmeta(?:\\s*=|\\s|$)/i.test(rawAttrs) ? rawAttrs : `${rawAttrs} meta`;",
+            "      const replacement = `<ul${finalAttrs}>\\n${lis}\\n  </ul>`;",
+            "      nextBodyInner = bodyInner.slice(0, start) + replacement + bodyInner.slice(end);",
+            "    } else {",
+            "      const fieldsetMatch = /<fieldset\\b[^>]*>[\\s\\S]*?<\\/fieldset>/i.exec(bodyInner);",
+            "      let insertPos = 0;",
+            "      if (fieldsetMatch) {",
+            "        insertPos = fieldsetMatch.index + fieldsetMatch[0].length;",
+            "      } else {",
+            "        const firstElMatch = /^\\s*(<([a-zA-Z0-9-]+)\\b[^>]*>[\\s\\S]*?<\\/\\2>|<([a-zA-Z0-9-]+)\\b[^>]*\\/?>)/i.exec(bodyInner);",
+            "        if (firstElMatch) {",
+            "          insertPos = firstElMatch.index + firstElMatch[0].length;",
+            "        }",
+            "      }",
+            "      const newBlock = `\\n  <ul meta>\\n${lis}\\n  </ul>\\n`;",
+            "      nextBodyInner = bodyInner.slice(0, insertPos) + newBlock + bodyInner.slice(insertPos);",
+            "    }",
+            "  }",
+            "  return html.slice(0, bodyMatch.index) + bodyOpen + nextBodyInner + bodyClose + html.slice(bodyMatch.index + bodyMatch[0].length);",
             "}",
             "function findTagSlotInBodyHtml(bodyHtml) {",
             "  const fieldsetMatch = /<fieldset\\b[^>]*>[\\s\\S]*?<\\/fieldset>/i.exec(bodyHtml);",
@@ -901,6 +1098,12 @@ jobs:
             "  } catch (e) {",
             "    currentTags = [];",
             "  }",
+            "  let currentMeta = [];",
+            "  try {",
+            "    currentMeta = normalizeCustomMetaList(JSON.parse(btn.getAttribute(\"data-meta\") || \"[]\"));",
+            "  } catch (e) {",
+            "    currentMeta = [];",
+            "  }",
             "  if (!oldPath || !oldFileName) return;",
             "  const currentBase = oldFileName.replace(/\\.html$/i, \"\");",
             "  const currentDir = oldPath.includes(\"/\") ? oldPath.slice(0, oldPath.lastIndexOf(\"/\")) : \"\";",
@@ -911,7 +1114,8 @@ jobs:
             "      fileName: currentBase,",
             "      title: currentTitle,",
             "      author: currentAuthor,",
-            "      tags: currentTags",
+            "      tags: currentTags,",
+            "      customMeta: currentMeta",
             "    }",
             "  );",
             "  if (!result) return;",
@@ -937,13 +1141,15 @@ jobs:
             "  const nextTitle = rawTitle || nextBase;",
             "  const nextAuthor = (result.author || \"\").trim();",
             "  const nextTags = normalizeTagList(result.tags);",
+            "  const nextMeta = normalizeCustomMetaList(result.customMeta);",
             "  const newPath = nextDir ? `${nextDir}/${nextFileName}` : nextFileName;",
             "  const pathChanged = newPath !== oldPath;",
             "  const fileChanged = nextFileName !== oldFileName;",
             "  const titleChanged = nextTitle !== currentTitle;",
             "  const authorChanged = nextAuthor !== currentAuthor;",
             "  const tagsChanged = JSON.stringify(nextTags) !== JSON.stringify(currentTags);",
-            "  if (!pathChanged && !fileChanged && !titleChanged && !authorChanged && !tagsChanged) return;",
+            "  const metaChanged = JSON.stringify(nextMeta) !== JSON.stringify(currentMeta);",
+            "  if (!pathChanged && !fileChanged && !titleChanged && !authorChanged && !tagsChanged && !metaChanged) return;",
             "  if (pathChanged) {",
             "    const ok = await openConfirmDialog(`파일 경로/이름을 변경할까요?\\n${oldPath} → ${newPath}`);",
             "    if (!ok) return;",
@@ -964,11 +1170,12 @@ jobs:
             "    }",
             "    const meta = await metaRes.json();",
             "    let base64Content = (meta.content || \"\").replace(/\\n/g, \"\");",
-            "    if (titleChanged || authorChanged || tagsChanged) {",
+            "    if (titleChanged || authorChanged || tagsChanged || metaChanged) {",
             "      let html = decodeUtf8Base64(base64Content);",
             "      if (titleChanged) html = applyUpdatedTitleToHtml(html, nextTitle);",
             "      if (authorChanged) html = applyUpdatedAuthorToHtml(html, nextAuthor);",
             "      if (tagsChanged) html = applyUpdatedTagsToHtml(html, nextTags);",
+            "      if (metaChanged) html = applyUpdatedCustomMetaToHtml(html, nextMeta);",
             "      base64Content = encodeUtf8Base64(html);",
             "    }",
             "    if (pathChanged) {",
@@ -1019,6 +1226,7 @@ jobs:
             "    if (titleChanged) btn.setAttribute(\"data-title\", nextTitle);",
             "    if (authorChanged) btn.setAttribute(\"data-author\", nextAuthor);",
             "    if (tagsChanged) btn.setAttribute(\"data-tags\", JSON.stringify(nextTags));",
+            "    if (metaChanged) btn.setAttribute(\"data-meta\", JSON.stringify(nextMeta));",
             "    const li = btn.closest(\"li\");",
             "    if (li) {",
             "      const linkEl = li.querySelector(\".file-main a\");",
@@ -1701,6 +1909,47 @@ jobs:
                 border-color: #f3c2c6;
                 background: var(--danger-bg);
               }
+              .ui-dialog-meta-header {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 8px;
+              }
+              .ui-dialog-meta-step-btns {
+                display: inline-flex;
+                align-items: center;
+                gap: 4px;
+              }
+              .ui-dialog-meta-list {
+                display: flex;
+                flex-direction: column;
+                gap: 6px;
+                margin-top: 2px;
+                padding: 8px;
+                border: 1px solid var(--border);
+                border-radius: 8px;
+                background: var(--surface);
+                min-height: 40px;
+              }
+              .ui-dialog-meta-row {
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                width: 100%;
+              }
+              .ui-dialog-meta-input-a {
+                flex: 0 0 88px;
+                width: 88px;
+                min-width: 64px;
+                padding: 5px 8px;
+                font-size: 0.82rem;
+              }
+              .ui-dialog-meta-input-b {
+                flex: 1 1 auto;
+                min-width: 0;
+                padding: 5px 8px;
+                font-size: 0.82rem;
+              }
               .ui-dialog-tag-list {
                 display: flex;
                 flex-wrap: wrap;
@@ -1813,6 +2062,7 @@ jobs:
                 body { padding: calc(var(--header-h) + 14px) 10px 36px; font-size: 15px; }
                 .tabs { padding: 0 10px; }
                 h1 { font-size: 1.2rem; }
+                .ui-dialog-meta-input-a { flex: 0 0 72px; width: 72px; min-width: 56px; }
                 .file-list li {
                   padding: 6px 2px;
                 }
@@ -1884,6 +2134,7 @@ jobs:
                   pageTitle: metaInfo.pageTitle,
                   author: metaInfo.author,
                   tags: metaInfo.tags,
+                  customMeta: metaInfo.customMeta,
                   mtime,
                   dayStr: formatKstDateOnly(mtime)
                 };
@@ -1911,6 +2162,7 @@ jobs:
                       pageTitle: f.pageTitle,
                       author: f.author,
                       tags: f.tags,
+                      customMeta: f.customMeta,
                       repoPath: `col/${f.name}`,
                       mtime: f.mtime,
                       openInNewTab: false,
@@ -2002,6 +2254,7 @@ jobs:
                     pageTitle: showPageTitle ? metaInfo.pageTitle : "",
                     author: allowAuthorEdit ? metaInfo.author : "",
                     tags: metaInfo.tags,
+                    customMeta: metaInfo.customMeta,
                     path: posixRel,
                     repoPath: `${dirName}/${posixRel}`,
                     mtime
@@ -2029,6 +2282,7 @@ jobs:
                       pageTitle: file.pageTitle,
                       author: file.author,
                       tags: file.tags,
+                      customMeta: file.customMeta,
                       repoPath: file.repoPath,
                       mtime: file.mtime,
                       openInNewTab: true,
