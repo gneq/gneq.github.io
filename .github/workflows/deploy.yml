@@ -48,6 +48,14 @@ jobs:
             hour12: false
           });
 
+          const kstDateWeekdayFormatter = new Intl.DateTimeFormat("ko-KR", {
+            timeZone: "Asia/Seoul",
+            year: "numeric",
+            month: "2-digit",
+            day: "2-digit",
+            weekday: "short"
+          });
+
           function getKstParts(date) {
             const parts = formatter.formatToParts(date);
             const dateObj = {};
@@ -65,6 +73,50 @@ jobs:
           function formatKstDateOnly(date) {
             const d = getKstParts(date);
             return `${d.year}-${d.month}-${d.day}`;
+          }
+
+          function formatKstDotWeekday(rawValue) {
+            const str = String(rawValue || "").trim();
+            if (!str) return "";
+            const ymdMatch = /^(\d{4})[-./](\d{1,2})[-./](\d{1,2})$/.exec(str);
+            let targetDate = null;
+            if (ymdMatch) {
+              targetDate = new Date(
+                Date.UTC(Number(ymdMatch[1]), Number(ymdMatch[2]) - 1, Number(ymdMatch[3]), 12, 0, 0)
+              );
+            } else {
+              const parsedMs = Date.parse(str);
+              if (!Number.isNaN(parsedMs)) {
+                targetDate = new Date(parsedMs);
+              }
+            }
+            if (!targetDate || Number.isNaN(targetDate.getTime())) {
+              return str;
+            }
+            const parts = kstDateWeekdayFormatter.formatToParts(targetDate);
+            const map = {};
+            for (const p of parts) {
+              map[p.type] = p.value;
+            }
+            const weekdayChar = String(map.weekday || "").trim().charAt(0);
+            if (!map.year || !map.month || !map.day) return str;
+            return weekdayChar
+              ? `${map.year}.${map.month}.${map.day}. (${weekdayChar})`
+              : `${map.year}.${map.month}.${map.day}.`;
+          }
+
+          function getInputDateMetaText(customMeta = []) {
+            if (!Array.isArray(customMeta)) return "";
+            const entries = [];
+            for (const item of customMeta) {
+              if (!item || typeof item !== "object") continue;
+              const a = String(item.a ?? "").trim();
+              const b = String(item.b ?? "").trim();
+              if (a === "입력" && b) {
+                entries.push(`입력: ${formatKstDotWeekday(b)}`);
+              }
+            }
+            return entries.join(" · ");
           }
 
           function formatRelativeToday(date, referenceNow = nowDate) {
@@ -108,35 +160,42 @@ jobs:
               .trim();
           }
 
-          function findTagTargetInBody(bodyInner) {
+          function getInsertionIndexInBody(bodyInner) {
             const fieldsetMatch = /<fieldset\b[^>]*>[\s\S]*?<\/fieldset>/i.exec(bodyInner);
-            let searchStartIndex = 0;
-            let anchorEndIndex = 0;
-
             if (fieldsetMatch) {
-              anchorEndIndex = fieldsetMatch.index + fieldsetMatch[0].length;
-              searchStartIndex = anchorEndIndex;
-            } else {
-              const firstChildMatch = /^\s*(<([a-zA-Z0-9-]+)\b[^>]*>[\s\S]*?<\/\2>|<([a-zA-Z0-9-]+)\b[^>]*\/?>)/i.exec(bodyInner);
-              if (firstChildMatch) {
-                anchorEndIndex = firstChildMatch.index + firstChildMatch[0].length;
-                searchStartIndex = firstChildMatch.index;
-              }
+              return fieldsetMatch.index + fieldsetMatch[0].length;
             }
+            const topElementRegex = /<!--[\s\S]*?-->|<([a-zA-Z0-9-]+)\b[^>]*\/>|<([a-zA-Z0-9-]+)\b[^>]*>[\s\S]*?<\/\2>/gi;
+            const elements = [];
+            let m;
+            while ((m = topElementRegex.exec(bodyInner)) !== null) {
+              if (m[0].startsWith("<!--")) continue;
+              elements.push({ start: m.index, end: m.index + m[0].length });
+              if (elements.length >= 2) break;
+            }
+            if (elements.length >= 2) {
+              return elements[1].end;
+            }
+            if (elements.length === 1) {
+              return elements[0].end;
+            }
+            return 0;
+          }
 
-            const sliceAfter = bodyInner.slice(searchStartIndex);
-            const tagElRegex = /<([a-zA-Z0-9-]+)\b[^>]*\btag(?:\s*=|\s|\/?>)[\s\S]*?<\/\1>/i;
-            const tagMatch = tagElRegex.exec(sliceAfter);
+          function findTagTargetInBody(bodyInner) {
+            const insertPos = getInsertionIndexInBody(bodyInner);
+            const tagElRegex = /<ul\b[^>]*\btag(?:\s*=|\s|\/?>)[\s\S]*?<\/ul>/i;
+            const tagMatch = tagElRegex.exec(bodyInner);
 
             if (tagMatch) {
-              const start = searchStartIndex + tagMatch.index;
+              const start = tagMatch.index;
               const end = start + tagMatch[0].length;
               const innerMatch = /^<([a-zA-Z0-9-]+)\b([^>]*)>([\s\S]*)<\/\1>$/i.exec(tagMatch[0]);
               return {
                 found: true,
                 start,
                 end,
-                anchorEndIndex,
+                anchorEndIndex: insertPos,
                 fullMatch: tagMatch[0],
                 tagName: innerMatch ? innerMatch[1] : "ul",
                 attrs: innerMatch ? innerMatch[2] : "",
@@ -146,9 +205,9 @@ jobs:
 
             return {
               found: false,
-              start: anchorEndIndex,
-              end: anchorEndIndex,
-              anchorEndIndex,
+              start: insertPos,
+              end: insertPos,
+              anchorEndIndex: insertPos,
               fullMatch: "",
               tagName: "ul",
               attrs: " tag",
@@ -284,6 +343,10 @@ jobs:
             const subtitleHtml = showSubtitle
               ? `<span class="page-title">${escapeAttr(pageTitle)}</span>`
               : `<span class="page-title" style="display:none;"></span>`;
+            const inputDateText = getInputDateMetaText(customMeta);
+            const inputDateHtml = inputDateText
+              ? `<span class="input-date-meta">${escapeAttr(inputDateText)}</span>`
+              : `<span class="input-date-meta" style="display:none;"></span>`;
             const tagsHtml = renderTagsHtml(tags);
             const authorHtml = author
               ? `<span class="author-badge" title="${escapeAttr(author)}">${escapeAttr(author)}</span>`
@@ -301,6 +364,7 @@ jobs:
               <div class="row-content">
                 <div class="file-top-row">
                   <div class="file-main">
+                    ${inputDateHtml}
                     <a href="${escapeAttr(href)}"${targetAttr}>${escapeAttr(baseName)}</a>
                     <div class="title-tag-row">
                       ${subtitleHtml}
@@ -357,7 +421,7 @@ jobs:
             '      <div class="ui-dialog-field">',
             '        <label class="ui-dialog-label" for="ui-modal-input-tag-new">태그 (*[tag] &gt; li 키워드)</label>',
             '        <div class="ui-dialog-input-row">',
-            '          <input id="ui-modal-input-tag-new" class="ui-dialog-input" type="text" autocomplete="off" placeholder="키워드 입력 후 추가 (쉼표로 여러 개 가능)" />',
+            '          <input id="ui-modal-input-tag-new" class="ui-dialog-input" type="text" autocomplete="off" placeholder="키워드 입력 후 추가 (쉼표 또는 /로 여러 개 가능)" />',
             '          <button type="button" id="ui-modal-tag-add-btn" class="ui-dialog-clear-btn" title="태그 추가">추가</button>',
             '          <button type="button" id="ui-modal-tag-clear-all-btn" class="ui-dialog-clear-btn" title="모든 태그 제거">전체삭제</button>',
             '        </div>',
@@ -437,6 +501,46 @@ jobs:
             "    }",
             "  }",
             "  return result;",
+            "}",
+            "function formatKstDotWeekdayClient(rawValue) {",
+            "  const str = String(rawValue || \"\").trim();",
+            "  if (!str) return \"\";",
+            "  const ymdMatch = /^(\\d{4})[-./](\\d{1,2})[-./](\\d{1,2})$/.exec(str);",
+            "  let targetDate = null;",
+            "  if (ymdMatch) {",
+            "    targetDate = new Date(Date.UTC(Number(ymdMatch[1]), Number(ymdMatch[2]) - 1, Number(ymdMatch[3]), 12, 0, 0));",
+            "  } else {",
+            "    const parsedMs = Date.parse(str);",
+            "    if (!Number.isNaN(parsedMs)) {",
+            "      targetDate = new Date(parsedMs);",
+            "    }",
+            "  }",
+            "  if (!targetDate || Number.isNaN(targetDate.getTime())) return str;",
+            "  const parts = new Intl.DateTimeFormat(\"ko-KR\", {",
+            "    timeZone: \"Asia/Seoul\",",
+            "    year: \"numeric\",",
+            "    month: \"2-digit\",",
+            "    day: \"2-digit\",",
+            "    weekday: \"short\"",
+            "  }).formatToParts(targetDate);",
+            "  const map = {};",
+            "  for (const p of parts) map[p.type] = p.value;",
+            "  const weekdayChar = String(map.weekday || \"\").trim().charAt(0);",
+            "  if (!map.year || !map.month || !map.day) return str;",
+            "  return weekdayChar ? `${map.year}.${map.month}.${map.day}. (${weekdayChar})` : `${map.year}.${map.month}.${map.day}.`;",
+            "}",
+            "function getInputDateMetaTextClient(customMeta = []) {",
+            "  if (!Array.isArray(customMeta)) return \"\";",
+            "  const entries = [];",
+            "  for (const item of customMeta) {",
+            "    if (!item || typeof item !== \"object\") continue;",
+            "    const a = String(item.a ?? \"\").trim();",
+            "    const b = String(item.b ?? \"\").trim();",
+            "    if (a === \"입력\" && b) {",
+            "      entries.push(`입력: ${formatKstDotWeekdayClient(b)}`);",
+            "    }",
+            "  }",
+            "  return entries.join(\" · \");",
             "}",
             "function syncDraftMetaFromDom() {",
             "  const { metaGroupListEl } = getModalElements();",
@@ -554,7 +658,7 @@ jobs:
             "  if (!tagNewInputEl) return;",
             "  const raw = tagNewInputEl.value || \"\";",
             "  if (!raw.trim()) return;",
-            "  const pieces = raw.split(\",\").map((s) => s.trim()).filter(Boolean);",
+            "  const pieces = raw.split(/[,/]/).map((s) => s.trim()).filter(Boolean);",
             "  for (const p of pieces) {",
             "    if (!draftModalTags.includes(p)) {",
             "      draftModalTags.push(p);",
@@ -820,6 +924,27 @@ jobs:
             "    .replace(/>/g, \"&gt;\")",
             "    .replace(/\"/g, \"&quot;\");",
             "}",
+            "function getInsertionIndexInBodyHtml(bodyHtml) {",
+            "  const fieldsetMatch = /<fieldset\\b[^>]*>[\\s\\S]*?<\\/fieldset>/i.exec(bodyHtml);",
+            "  if (fieldsetMatch) {",
+            "    return fieldsetMatch.index + fieldsetMatch[0].length;",
+            "  }",
+            "  const topElementRegex = /<!--[\\s\\S]*?-->|<([a-zA-Z0-9-]+)\\b[^>]*\\/>|<([a-zA-Z0-9-]+)\\b[^>]*>[\\s\\S]*?<\\/\\2>/gi;",
+            "  const elements = [];",
+            "  let m;",
+            "  while ((m = topElementRegex.exec(bodyHtml)) !== null) {",
+            "    if (m[0].startsWith(\"<!--\")) continue;",
+            "    elements.push({ start: m.index, end: m.index + m[0].length });",
+            "    if (elements.length >= 2) break;",
+            "  }",
+            "  if (elements.length >= 2) return elements[1].end;",
+            "  if (elements.length === 1) return elements[0].end;",
+            "  return 0;",
+            "}",
+            "function removeAllMatchingUlInBody(bodyHtml, attrName) {",
+            "  const regex = new RegExp(`<ul\\\\b[^>]*\\\\b${attrName}(?:\\\\s*=|\\\\s|\\/?>)[\\s\\S]*?<\\/ul>`, \"gi\");",
+            "  return bodyHtml.replace(regex, \"\");",
+            "}",
             "function applyUpdatedCustomMetaToHtml(html, nextMeta) {",
             "  const cleanMeta = normalizeCustomMetaList(nextMeta);",
             "  const bodyMatch = /(<body\\b[^>]*>)([\\s\\S]*?)(<\\/body>)/i.exec(html);",
@@ -827,14 +952,10 @@ jobs:
             "  const bodyOpen = bodyMatch[1];",
             "  const bodyInner = bodyMatch[2];",
             "  const bodyClose = bodyMatch[3];",
-            "  const existingUlMatch = /<ul\\b[^>]*\\bmeta(?:\\s*=|\\s|\\/? >)[\\s\\S]*?<\\/ul>/i.exec(bodyInner);",
+            "  const existingUlMatch = /<ul\\b[^>]*\\bmeta(?:\\s*=|\\s|\\/? >)[\\s\\S]*?<\\/ul>/i.exec(bodyInner) || /<ul\\b[^>]*\\bmeta(?:\\s*=|\\s|\\/?>)[\\s\\S]*?<\\/ul>/i.exec(bodyInner);",
             "  let nextBodyInner = bodyInner;",
             "  if (cleanMeta.length === 0) {",
-            "    if (existingUlMatch) {",
-            "      const start = existingUlMatch.index;",
-            "      const end = start + existingUlMatch[0].length;",
-            "      nextBodyInner = bodyInner.slice(0, start) + bodyInner.slice(end);",
-            "    }",
+            "    nextBodyInner = removeAllMatchingUlInBody(bodyInner, \"meta\");",
             "  } else {",
             "    const lis = cleanMeta",
             "      .map((item) => `    <li a=\"${escapeHtmlText(item.a)}\">${escapeHtmlText(item.b)}</li>`)",
@@ -846,18 +967,13 @@ jobs:
             "      const rawAttrs = parsed ? parsed[1] : \"\";",
             "      const finalAttrs = /\\bmeta(?:\\s*=|\\s|$)/i.test(rawAttrs) ? rawAttrs : `${rawAttrs} meta`;",
             "      const replacement = `<ul${finalAttrs}>\\n${lis}\\n  </ul>`;",
-            "      nextBodyInner = bodyInner.slice(0, start) + replacement + bodyInner.slice(end);",
+            "      const withoutFirst = bodyInner.slice(0, start) + replacement + bodyInner.slice(end);",
+            "      const afterFirstStart = start + replacement.length;",
+            "      const beforePart = withoutFirst.slice(0, afterFirstStart);",
+            "      const afterPart = removeAllMatchingUlInBody(withoutFirst.slice(afterFirstStart), \"meta\");",
+            "      nextBodyInner = beforePart + afterPart;",
             "    } else {",
-            "      const fieldsetMatch = /<fieldset\\b[^>]*>[\\s\\S]*?<\\/fieldset>/i.exec(bodyInner);",
-            "      let insertPos = 0;",
-            "      if (fieldsetMatch) {",
-            "        insertPos = fieldsetMatch.index + fieldsetMatch[0].length;",
-            "      } else {",
-            "        const firstElMatch = /^\\s*(<([a-zA-Z0-9-]+)\\b[^>]*>[\\s\\S]*?<\\/\\2>|<([a-zA-Z0-9-]+)\\b[^>]*\\/?>)/i.exec(bodyInner);",
-            "        if (firstElMatch) {",
-            "          insertPos = firstElMatch.index + firstElMatch[0].length;",
-            "        }",
-            "      }",
+            "      const insertPos = getInsertionIndexInBodyHtml(bodyInner);",
             "      const newBlock = `\\n  <ul meta>\\n${lis}\\n  </ul>\\n`;",
             "      nextBodyInner = bodyInner.slice(0, insertPos) + newBlock + bodyInner.slice(insertPos);",
             "    }",
@@ -865,23 +981,10 @@ jobs:
             "  return html.slice(0, bodyMatch.index) + bodyOpen + nextBodyInner + bodyClose + html.slice(bodyMatch.index + bodyMatch[0].length);",
             "}",
             "function findTagSlotInBodyHtml(bodyHtml) {",
-            "  const fieldsetMatch = /<fieldset\\b[^>]*>[\\s\\S]*?<\\/fieldset>/i.exec(bodyHtml);",
-            "  let searchStart = 0;",
-            "  let insertPos = 0;",
-            "  if (fieldsetMatch) {",
-            "    insertPos = fieldsetMatch.index + fieldsetMatch[0].length;",
-            "    searchStart = insertPos;",
-            "  } else {",
-            "    const firstElMatch = /^\\s*(<([a-zA-Z0-9-]+)\\b[^>]*>[\\s\\S]*?<\\/\\2>|<([a-zA-Z0-9-]+)\\b[^>]*\\/?>)/i.exec(bodyHtml);",
-            "    if (firstElMatch) {",
-            "      insertPos = firstElMatch.index;",
-            "      searchStart = firstElMatch.index;",
-            "    }",
-            "  }",
-            "  const rest = bodyHtml.slice(searchStart);",
-            "  const tagElMatch = /<([a-zA-Z0-9-]+)\\b[^>]*\\btag(?:\\s*=|\\s|\\/? >)[\\s\\S]*?<\\/\\1>/i.exec(rest);",
+            "  const insertPos = getInsertionIndexInBodyHtml(bodyHtml);",
+            "  const tagElMatch = /<ul\\b[^>]*\\btag(?:\\s*=|\\s|\\/?>)[\\s\\S]*?<\\/ul>/i.exec(bodyHtml);",
             "  if (tagElMatch) {",
-            "    const start = searchStart + tagElMatch.index;",
+            "    const start = tagElMatch.index;",
             "    const end = start + tagElMatch[0].length;",
             "    const parsed = /^<([a-zA-Z0-9-]+)\\b([^>]*)>([\\s\\S]*)<\\/\\1>$/i.exec(tagElMatch[0]);",
             "    return {",
@@ -906,7 +1009,7 @@ jobs:
             "  let nextBodyInner = bodyInner;",
             "  if (cleanTags.length === 0) {",
             "    if (slot.exists) {",
-            "      nextBodyInner = bodyInner.slice(0, slot.start) + bodyInner.slice(slot.end);",
+            "      nextBodyInner = removeAllMatchingUlInBody(bodyInner, \"tag\");",
             "    }",
             "  } else {",
             "    const lis = cleanTags.map((t) => `    <li>${escapeHtmlText(t)}</li>`).join(\"\\n\");",
@@ -914,13 +1017,36 @@ jobs:
             "      const hasTagAttr = /\\btag(?:\\s*=|\\s|$)/i.test(slot.attrs);",
             "      const finalAttrs = hasTagAttr ? slot.attrs : `${slot.attrs} tag`;",
             "      const replacement = `<${slot.tagName}${finalAttrs}>\\n${lis}\\n  </${slot.tagName}>`;",
-            "      nextBodyInner = bodyInner.slice(0, slot.start) + replacement + bodyInner.slice(slot.end);",
+            "      const withoutFirst = bodyInner.slice(0, slot.start) + replacement + bodyInner.slice(slot.end);",
+            "      const afterFirstStart = slot.start + replacement.length;",
+            "      const beforePart = withoutFirst.slice(0, afterFirstStart);",
+            "      const afterPart = removeAllMatchingUlInBody(withoutFirst.slice(afterFirstStart), \"tag\");",
+            "      nextBodyInner = beforePart + afterPart;",
             "    } else {",
             "      const newBlock = `\\n  <ul tag>\\n${lis}\\n  </ul>\\n`;",
             "      nextBodyInner = bodyInner.slice(0, slot.insertPos) + newBlock + bodyInner.slice(slot.insertPos);",
             "    }",
             "  }",
             "  return html.slice(0, bodyMatch.index) + bodyOpen + nextBodyInner + bodyClose + html.slice(bodyMatch.index + bodyMatch[0].length);",
+            "}",
+            "function syncRowInputDateUi(li, nextMeta) {",
+            "  if (!li) return;",
+            "  const fileMain = li.querySelector(\".file-main\");",
+            "  if (!fileMain) return;",
+            "  let dateMetaEl = fileMain.querySelector(\".input-date-meta\");",
+            "  if (!dateMetaEl) {",
+            "    dateMetaEl = document.createElement(\"span\");",
+            "    dateMetaEl.className = \"input-date-meta\";",
+            "    fileMain.prepend(dateMetaEl);",
+            "  }",
+            "  const text = getInputDateMetaTextClient(nextMeta);",
+            "  if (!text) {",
+            "    dateMetaEl.style.display = \"none\";",
+            "    dateMetaEl.textContent = \"\";",
+            "    return;",
+            "  }",
+            "  dateMetaEl.style.display = \"block\";",
+            "  dateMetaEl.textContent = text;",
             "}",
             "function syncRowTagsUi(li, nextTags) {",
             "  if (!li) return;",
@@ -1233,6 +1359,9 @@ jobs:
             "      if (linkEl) {",
             "        linkEl.textContent = nextBase;",
             "        if (fileChanged) linkEl.setAttribute(\"href\", nextFileName);",
+            "      }",
+            "      if (metaChanged) {",
+            "        syncRowInputDateUi(li, nextMeta);",
             "      }",
             "      if (titleChanged || fileChanged) {",
             "        let sub = li.querySelector(\".page-title\");",
@@ -1621,6 +1750,13 @@ jobs:
                 gap: 3px;
                 min-width: 0;
                 flex: 1 1 auto;
+              }
+              .input-date-meta {
+                display: block;
+                font-size: 0.74rem;
+                line-height: 1.25;
+                color: var(--muted);
+                font-variant-numeric: tabular-nums;
               }
               .file-list a {
                 display: block;
@@ -2074,6 +2210,9 @@ jobs:
                 }
                 .file-main {
                   gap: 2px;
+                }
+                .input-date-meta {
+                  font-size: 0.7rem;
                 }
                 .title-tag-row {
                   column-gap: 8px;
