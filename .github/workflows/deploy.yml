@@ -345,6 +345,15 @@ jobs:
             return `<div class="tag-list">${itemsHtml}</div>`;
           }
 
+          function renderAuthorHtml(author = "") {
+            const cleanAuthor = String(author || "").trim();
+            if (!cleanAuthor) return "";
+            return `<div class="author-group">
+              <span class="author-badge" title="${escapeAttr(cleanAuthor)}">${escapeAttr(cleanAuthor)}</span>
+              <button type="button" class="author-copy-btn" data-author="${escapeAttr(cleanAuthor)}" onclick="copyAuthorName(this)" title="저자명 복사" aria-label="저자명 복사"><svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V3.5A1.5 1.5 0 0 0 9 2H3.5A1.5 1.5 0 0 0 2 3.5V9A1.5 1.5 0 0 0 3.5 10.5h2"/></svg></button>
+            </div>`;
+          }
+
           function renderFileRow({
             href,
             fileName,
@@ -369,9 +378,7 @@ jobs:
               ? `<span class="input-date-meta">${escapeAttr(inputDateText)}</span>`
               : `<span class="input-date-meta" style="display:none;"></span>`;
             const tagsHtml = renderTagsHtml(tags);
-            const authorHtml = author
-              ? `<span class="author-badge" title="${escapeAttr(author)}">${escapeAttr(author)}</span>`
-              : "";
+            const authorHtml = renderAuthorHtml(author);
 
             const dayStr = formatKstDateOnly(mtime);
             const isToday = dayStr === todayKstStr;
@@ -388,16 +395,16 @@ jobs:
 
             return `<li>
               <div class="row-content">
-                <div class="file-top-row">
-                  <div class="file-main">
-                    ${inputDateHtml}
-                    <a href="${escapeAttr(href)}"${targetAttr}>${escapeAttr(baseName)}</a>
-                    <div class="title-tag-row">
-                      ${subtitleHtml}
-                      ${tagsHtml}
-                    </div>
-                  </div>
+                <div class="file-top-meta-row">
+                  <div class="top-meta-left">${inputDateHtml}</div>
                   <span class="date" data-mtime="${mtime.getTime()}" data-day="${escapeAttr(dayStr)}">${escapeAttr(displayTime)}</span>
+                </div>
+                <div class="file-main">
+                  <a href="${escapeAttr(href)}"${targetAttr}>${escapeAttr(baseName)}</a>
+                  <div class="title-tag-row">
+                    ${subtitleHtml}
+                    ${tagsHtml}
+                  </div>
                 </div>
                 <div class="action-row">
                   <div class="action-group">
@@ -473,8 +480,6 @@ jobs:
             '    <div id="ui-modal-actions" class="ui-dialog-actions">',
             '      <button type="button" id="ui-modal-cancel" class="ui-dialog-btn">취소</button>',
             '      <button type="submit" id="ui-modal-ok" class="ui-dialog-btn primary">확인</button>',
-            '      <button type="button" id="ui-modal-copy-btn" class="ui-dialog-emoji-btn" title="페이지 선택 영역 복사" aria-label="페이지 선택 영역 복사">📋</button>',
-            '      <button type="button" id="ui-modal-paste-btn" class="ui-dialog-emoji-btn" title="붙여넣기" aria-label="붙여넣기">📥</button>',
             '    </div>',
             '    <button type="button" id="ui-modal-flip-btn" class="ui-dialog-flip-btn">⇄ 버튼 위치: 우측</button>',
             '  </form>',
@@ -487,40 +492,18 @@ jobs:
             'const DETAILS_STATE_PREFIX = "gh_pages_details_state:";',
             'const DIALOG_ALIGN_KEY = "gh_pages_dialog_align";',
             'const DEFAULT_META_KEYS = ["입력", "원본"];',
+            'const RUNNING_POLL_MS = 15000;',
+            'const COMPLETED_POLL_MS = 30000;',
             "let activeDialogResolver = null;",
             "let activeModalMode = \"alert\";",
             "let draftModalTags = [];",
             "let draftModalMeta = [];",
             "let internalClipboardFallback = \"\";",
-            "let capturedPageSelectionText = \"\";",
             "let pushedModalHistory = false;",
             "let closingFromPopstate = false;",
             "let actionsPollTimer = null;",
-            "function readCurrentPageSelectionText() {",
-            "  const activeEl = document.activeElement;",
-            "  if (activeEl && (activeEl.tagName === \"INPUT\" || activeEl.tagName === \"TEXTAREA\")) {",
-            "    const start = activeEl.selectionStart;",
-            "    const end = activeEl.selectionEnd;",
-            "    if (typeof start === \"number\" && typeof end === \"number\" && end > start) {",
-            "      const val = String(activeEl.value || \"\").slice(start, end);",
-            "      if (val) return val;",
-            "    }",
-            "  }",
-            "  try {",
-            "    const sel = window.getSelection ? window.getSelection() : null;",
-            "    if (sel && sel.rangeCount > 0) {",
-            "      const txt = sel.toString();",
-            "      if (txt) return txt;",
-            "    }",
-            "  } catch (e) {}",
-            "  return \"\";",
-            "}",
-            "document.addEventListener(\"selectionchange\", () => {",
-            "  const dialog = document.getElementById(\"ui-modal-dialog\");",
-            "  if (dialog && dialog.open) return;",
-            "  const txt = readCurrentPageSelectionText();",
-            "  if (txt) capturedPageSelectionText = txt;",
-            "});",
+            "let actionsPollIntervalMs = 0;",
+            "let isFetchingActionsStatus = false;",
             "function getModalElements() {",
             "  const dialog = document.getElementById(\"ui-modal-dialog\");",
             "  const form = document.getElementById(\"ui-modal-form\");",
@@ -541,10 +524,8 @@ jobs:
             "  const actionsEl = document.getElementById(\"ui-modal-actions\");",
             "  const cancelBtn = document.getElementById(\"ui-modal-cancel\");",
             "  const okBtn = document.getElementById(\"ui-modal-ok\");",
-            "  const copyBtn = document.getElementById(\"ui-modal-copy-btn\");",
-            "  const pasteBtn = document.getElementById(\"ui-modal-paste-btn\");",
             "  const flipBtn = document.getElementById(\"ui-modal-flip-btn\");",
-            "  return { dialog, form, messageEl, singleWrapEl, inputEl, multiFieldsEl, dirInputEl, fileInputEl, titleInputEl, authorInputEl, tagNewInputEl, tagAddBtn, tagClearAllBtn, tagEditorListEl, metaAddBtn, metaGroupListEl, actionsEl, cancelBtn, okBtn, copyBtn, pasteBtn, flipBtn };",
+            "  return { dialog, form, messageEl, singleWrapEl, inputEl, multiFieldsEl, dirInputEl, fileInputEl, titleInputEl, authorInputEl, tagNewInputEl, tagAddBtn, tagClearAllBtn, tagEditorListEl, metaAddBtn, metaGroupListEl, actionsEl, cancelBtn, okBtn, flipBtn };",
             "}",
             "function encodeInvalidFileChars(str) {",
             "  return String(str || \"\").replace(/[\\/\\\\:*?\"<>|\\x00-\\x1f\\x7f]/g, (ch) => {",
@@ -691,6 +672,51 @@ jobs:
             "    linkEl.href = safeUrl;",
             "  } else if (linkEl) {",
             "    linkEl.remove();",
+            "  }",
+            "}",
+            "function syncRowAuthorUi(li, nextAuthor) {",
+            "  if (!li) return;",
+            "  const actionRow = li.querySelector(\".action-row\");",
+            "  if (!actionRow) return;",
+            "  let groupEl = actionRow.querySelector(\".author-group\");",
+            "  const cleanAuthor = String(nextAuthor || \"\").trim();",
+            "  if (!cleanAuthor) {",
+            "    if (groupEl) groupEl.remove();",
+            "    return;",
+            "  }",
+            "  if (!groupEl) {",
+            "    groupEl = document.createElement(\"div\");",
+            "    groupEl.className = \"author-group\";",
+            "    const badge = document.createElement(\"span\");",
+            "    badge.className = \"author-badge\";",
+            "    const copyBtn = document.createElement(\"button\");",
+            "    copyBtn.type = \"button\";",
+            "    copyBtn.className = \"author-copy-btn\";",
+            "    copyBtn.setAttribute(\"onclick\", \"copyAuthorName(this)\");",
+            "    copyBtn.title = \"저자명 복사\";",
+            "    copyBtn.setAttribute(\"aria-label\", \"저자명 복사\");",
+            "    copyBtn.innerHTML = `<svg viewBox=\"0 0 16 16\" width=\"11\" height=\"11\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"5.5\" y=\"5.5\" width=\"8\" height=\"8\" rx=\"1.5\"/><path d=\"M10.5 5.5V3.5A1.5 1.5 0 0 0 9 2H3.5A1.5 1.5 0 0 0 2 3.5V9A1.5 1.5 0 0 0 3.5 10.5h2\"/></svg>`;",
+            "    groupEl.appendChild(badge);",
+            "    groupEl.appendChild(copyBtn);",
+            "    actionRow.appendChild(groupEl);",
+            "  }",
+            "  const badgeEl = groupEl.querySelector(\".author-badge\");",
+            "  if (badgeEl) {",
+            "    badgeEl.textContent = cleanAuthor;",
+            "    badgeEl.title = cleanAuthor;",
+            "  }",
+            "  const copyBtnEl = groupEl.querySelector(\".author-copy-btn\");",
+            "  if (copyBtnEl) {",
+            "    copyBtnEl.setAttribute(\"data-author\", cleanAuthor);",
+            "  }",
+            "}",
+            "async function copyAuthorName(btn) {",
+            "  const authorText = btn ? (btn.getAttribute(\"data-author\") || \"\") : \"\";",
+            "  if (!authorText) return;",
+            "  await writeClipboardSafe(authorText);",
+            "  if (btn) {",
+            "    btn.classList.add(\"copied\");",
+            "    setTimeout(() => btn.classList.remove(\"copied\"), 900);",
             "  }",
             "}",
             "function syncDraftMetaFromDom() {",
@@ -871,97 +897,6 @@ jobs:
             "    return true;",
             "  }",
             "}",
-            "async function readClipboardSafe() {",
-            "  try {",
-            "    if (navigator.clipboard && typeof navigator.clipboard.readText === \"function\") {",
-            "      const txt = await navigator.clipboard.readText();",
-            "      if (typeof txt === \"string\" && txt.length > 0) return txt;",
-            "    }",
-            "  } catch (e) {}",
-            "  return internalClipboardFallback;",
-            "}",
-            "function collectCurrentMultiDraft() {",
-            "  const { dirInputEl, fileInputEl, titleInputEl, authorInputEl, tagNewInputEl } = getModalElements();",
-            "  syncDraftMetaFromDom();",
-            "  const tags = [];",
-            "  document.querySelectorAll(\"#ui-modal-tag-editor-list .ui-dialog-tag-chip-input\").forEach((inp) => {",
-            "    const v = inp.value.trim();",
-            "    if (v && !tags.includes(v)) tags.push(v);",
-            "  });",
-            "  if (tagNewInputEl && tagNewInputEl.value.trim()) {",
-            "    tagNewInputEl.value.split(/[,/]/).map((s) => s.trim()).filter(Boolean).forEach((v) => {",
-            "      if (!tags.includes(v)) tags.push(v);",
-            "    });",
-            "  }",
-            "  const customMeta = draftModalMeta",
-            "    .map((item) => ({ a: String(item.a ?? \"\").trim(), b: String(item.b ?? \"\").trim() }))",
-            "    .filter((item) => item.a || item.b);",
-            "  return {",
-            "    dirPath: dirInputEl ? dirInputEl.value : \"\",",
-            "    fileName: fileInputEl ? fileInputEl.value : \"\",",
-            "    title: titleInputEl ? titleInputEl.value : \"\",",
-            "    author: authorInputEl ? authorInputEl.value : \"\",",
-            "    tags,",
-            "    customMeta",
-            "  };",
-            "}",
-            "async function handleModalCopyClick() {",
-            "  const liveSelection = readCurrentPageSelectionText();",
-            "  if (liveSelection) {",
-            "    capturedPageSelectionText = liveSelection;",
-            "    await writeClipboardSafe(liveSelection);",
-            "    return;",
-            "  }",
-            "  if (capturedPageSelectionText) {",
-            "    await writeClipboardSafe(capturedPageSelectionText);",
-            "    return;",
-            "  }",
-            "  const { inputEl, messageEl } = getModalElements();",
-            "  if (activeModalMode === \"multi\") {",
-            "    const payload = collectCurrentMultiDraft();",
-            "    await writeClipboardSafe(JSON.stringify(payload));",
-            "  } else if (activeModalMode === \"prompt\" && inputEl) {",
-            "    await writeClipboardSafe(inputEl.value);",
-            "  } else if (messageEl) {",
-            "    await writeClipboardSafe(messageEl.textContent || \"\");",
-            "  }",
-            "}",
-            "async function handleModalPasteClick() {",
-            "  const { inputEl, dirInputEl, fileInputEl, titleInputEl, authorInputEl, tagNewInputEl } = getModalElements();",
-            "  const raw = await readClipboardSafe();",
-            "  if (!raw) return;",
-            "  if (activeModalMode === \"multi\") {",
-            "    try {",
-            "      const parsed = JSON.parse(raw);",
-            "      if (parsed && typeof parsed === \"object\") {",
-            "        if (dirInputEl && typeof parsed.dirPath === \"string\") dirInputEl.value = parsed.dirPath;",
-            "        if (fileInputEl && typeof parsed.fileName === \"string\") fileInputEl.value = parsed.fileName;",
-            "        if (titleInputEl && typeof parsed.title === \"string\") titleInputEl.value = parsed.title;",
-            "        if (authorInputEl && typeof parsed.author === \"string\") authorInputEl.value = parsed.author;",
-            "        if (Array.isArray(parsed.tags)) {",
-            "          draftModalTags = normalizeTagList(parsed.tags);",
-            "          renderDraftTagEditor();",
-            "        }",
-            "        if (Array.isArray(parsed.customMeta)) {",
-            "          draftModalMeta = buildInitialDraftMeta(parsed.customMeta);",
-            "          renderDraftMetaEditor();",
-            "        }",
-            "        return;",
-            "      }",
-            "    } catch (e) {}",
-            "    const activeEl = document.activeElement;",
-            "    if (activeEl && activeEl.tagName === \"INPUT\" && activeEl.closest(\"#ui-modal-dialog\")) {",
-            "      activeEl.value = raw;",
-            "      activeEl.dispatchEvent(new Event(\"input\", { bubbles: true }));",
-            "    } else if (tagNewInputEl) {",
-            "      tagNewInputEl.value = raw;",
-            "      addDraftTagsFromInput();",
-            "    }",
-            "  } else if (activeModalMode === \"prompt\" && inputEl) {",
-            "    inputEl.value = raw;",
-            "    inputEl.focus();",
-            "  }",
-            "}",
             "function applyDialogAlignment(align) {",
             "  const { actionsEl, flipBtn } = getModalElements();",
             "  const isLeft = align === \"left\";",
@@ -973,7 +908,7 @@ jobs:
             "  }",
             "}",
             "function initDialogSystem() {",
-            "  const { dialog, form, tagNewInputEl, tagAddBtn, tagClearAllBtn, metaAddBtn, cancelBtn, copyBtn, pasteBtn, flipBtn } = getModalElements();",
+            "  const { dialog, form, tagNewInputEl, tagAddBtn, tagClearAllBtn, metaAddBtn, cancelBtn, flipBtn } = getModalElements();",
             "  if (!dialog || !form || !cancelBtn) return;",
             "  let savedAlign = \"right\";",
             "  try {",
@@ -1018,12 +953,6 @@ jobs:
             "      if (lastA) lastA.focus();",
             "    });",
             "  }",
-            "  if (copyBtn) {",
-            "    copyBtn.addEventListener(\"click\", () => handleModalCopyClick());",
-            "  }",
-            "  if (pasteBtn) {",
-            "    pasteBtn.addEventListener(\"click\", () => handleModalPasteClick());",
-            "  }",
             "  if (flipBtn) {",
             "    flipBtn.addEventListener(\"click\", () => {",
             "      const { actionsEl } = getModalElements();",
@@ -1062,9 +991,7 @@ jobs:
             "  });",
             "}",
             "function runModal({ mode, message, defaultValue = \"\", fields = {}, okText = \"확인\", cancelText = \"취소\", danger = false, inputType = \"text\", placeholder = \"\" }) {",
-            "  const initialSel = readCurrentPageSelectionText();",
-            "  if (initialSel) capturedPageSelectionText = initialSel;",
-            "  const { dialog, form, messageEl, singleWrapEl, inputEl, multiFieldsEl, dirInputEl, fileInputEl, titleInputEl, authorInputEl, tagNewInputEl, cancelBtn, okBtn, copyBtn, pasteBtn } = getModalElements();",
+            "  const { dialog, form, messageEl, singleWrapEl, inputEl, multiFieldsEl, dirInputEl, fileInputEl, titleInputEl, authorInputEl, tagNewInputEl, cancelBtn, okBtn } = getModalElements();",
             "  if (!dialog || typeof dialog.showModal !== \"function\") {",
             "    if (mode === \"prompt\") return Promise.resolve(window.prompt(message, defaultValue));",
             "    if (mode === \"confirm\") return Promise.resolve(window.confirm(message));",
@@ -1083,8 +1010,6 @@ jobs:
             "  okBtn.classList.toggle(\"danger\", Boolean(danger));",
             "  cancelBtn.textContent = cancelText;",
             "  cancelBtn.style.display = mode === \"alert\" ? \"none\" : \"inline-flex\";",
-            "  if (copyBtn) copyBtn.style.display = \"inline-flex\";",
-            "  if (pasteBtn) pasteBtn.style.display = (mode === \"prompt\" || mode === \"multi\") ? \"inline-flex\" : \"none\";",
             "  if (mode === \"prompt\") {",
             "    if (singleWrapEl) singleWrapEl.style.display = \"flex\";",
             "    inputEl.style.display = \"block\";",
@@ -1264,10 +1189,28 @@ jobs:
             "  }",
             "  updatePageFaviconAndTitle(stateKey, labelText);",
             "}",
+            "function scheduleActionsPolling(intervalMs) {",
+            "  const targetMs = Number(intervalMs) > 0 ? Number(intervalMs) : COMPLETED_POLL_MS;",
+            "  if (actionsPollTimer && actionsPollIntervalMs === targetMs) return;",
+            "  if (actionsPollTimer) {",
+            "    clearInterval(actionsPollTimer);",
+            "    actionsPollTimer = null;",
+            "  }",
+            "  actionsPollIntervalMs = targetMs;",
+            "  actionsPollTimer = setInterval(() => {",
+            "    if (!document.hidden) {",
+            "      refreshGitHubActionsStatus();",
+            "    }",
+            "  }, targetMs);",
+            "}",
             "async function refreshGitHubActionsStatus() {",
+            "  if (isFetchingActionsStatus) return;",
+            "  isFetchingActionsStatus = true;",
             "  const { owner, repo } = getRepoInfo();",
             "  if (!owner || !repo) {",
             "    renderWorkflowStatusBadge(\"idle\", \"미확인\", \"저장소 정보를 확인할 수 없습니다.\");",
+            "    scheduleActionsPolling(COMPLETED_POLL_MS);",
+            "    isFetchingActionsStatus = false;",
             "    return;",
             "  }",
             "  const token = localStorage.getItem(TOKEN_KEY) || \"\";",
@@ -1278,36 +1221,42 @@ jobs:
             "    });",
             "    if (!res.ok) {",
             "      renderWorkflowStatusBadge(\"idle\", \"확인불가\", `GitHub Actions 조회 실패 (${res.status})`);",
+            "      scheduleActionsPolling(COMPLETED_POLL_MS);",
             "      return;",
             "    }",
             "    const data = await res.json();",
             "    const runs = Array.isArray(data.workflow_runs) ? data.workflow_runs : [];",
             "    if (runs.length === 0) {",
             "      renderWorkflowStatusBadge(\"idle\", \"대기\", \"실행 기록이 없습니다.\");",
+            "      scheduleActionsPolling(COMPLETED_POLL_MS);",
             "      return;",
             "    }",
             "    const runningRun = runs.find((r) => r.status === \"in_progress\" || r.status === \"queued\" || r.status === \"waiting\" || r.status === \"requested\");",
             "    if (runningRun) {",
             "      renderWorkflowStatusBadge(\"running\", \"진행중\", `워크플로우 진행 중: ${runningRun.name || \"Actions\"}`);",
-            "      if (!actionsPollTimer) {",
-            "        actionsPollTimer = setInterval(() => refreshGitHubActionsStatus(), 15000);",
-            "      }",
+            "      scheduleActionsPolling(RUNNING_POLL_MS);",
             "      return;",
             "    }",
-            "    if (actionsPollTimer) {",
-            "      clearInterval(actionsPollTimer);",
-            "      actionsPollTimer = null;",
-            "    }",
             "    const latest = runs[0];",
+            "    const updatedLabel = latest.updated_at ? ` (${new Date(latest.updated_at).toLocaleTimeString(\"ko-KR\", { timeZone: \"Asia/Seoul\", hour12: false })})` : \"\";",
             "    if (latest.conclusion === \"success\") {",
-            "      renderWorkflowStatusBadge(\"success\", \"완료\", `최근 워크플로우 완료: ${latest.name || \"Actions\"}`);",
+            "      renderWorkflowStatusBadge(\"success\", \"완료\", `최근 워크플로우 완료: ${latest.name || \"Actions\"}${updatedLabel}`);",
             "    } else {",
-            "      renderWorkflowStatusBadge(\"error\", \"오류\", `최근 워크플로우 상태: ${latest.conclusion || latest.status || \"오류\"}`);",
+            "      renderWorkflowStatusBadge(\"error\", \"오류\", `최근 워크플로우 상태: ${latest.conclusion || latest.status || \"오류\"}${updatedLabel}`);",
             "    }",
+            "    scheduleActionsPolling(COMPLETED_POLL_MS);",
             "  } catch (e) {",
             "    renderWorkflowStatusBadge(\"idle\", \"오프라인\", \"네트워크 상태를 확인해 주세요.\");",
+            "    scheduleActionsPolling(COMPLETED_POLL_MS);",
+            "  } finally {",
+            "    isFetchingActionsStatus = false;",
             "  }",
             "}",
+            "document.addEventListener(\"visibilitychange\", () => {",
+            "  if (!document.hidden) {",
+            "    refreshGitHubActionsStatus();",
+            "  }",
+            "});",
             "function encodeUtf8Base64(str) {",
             "  const bytes = new TextEncoder().encode(str);",
             "  let bin = \"\";",
@@ -1439,13 +1388,13 @@ jobs:
             "}",
             "function syncRowInputDateUi(li, nextMeta) {",
             "  if (!li) return;",
-            "  const fileMain = li.querySelector(\".file-main\");",
-            "  if (!fileMain) return;",
-            "  let dateMetaEl = fileMain.querySelector(\".input-date-meta\");",
+            "  const topMetaLeft = li.querySelector(\".top-meta-left\") || li.querySelector(\".file-main\");",
+            "  if (!topMetaLeft) return;",
+            "  let dateMetaEl = topMetaLeft.querySelector(\".input-date-meta\");",
             "  if (!dateMetaEl) {",
             "    dateMetaEl = document.createElement(\"span\");",
             "    dateMetaEl.className = \"input-date-meta\";",
-            "    fileMain.prepend(dateMetaEl);",
+            "    topMetaLeft.prepend(dateMetaEl);",
             "  }",
             "  const text = getInputDateMetaTextClient(nextMeta);",
             "  if (!text) {",
@@ -1770,21 +1719,7 @@ jobs:
             "        syncRowTagsUi(li, nextTags);",
             "      }",
             "      if (authorChanged) {",
-            "        let badge = li.querySelector(\".author-badge\");",
-            "        const actionRow = li.querySelector(\".action-row\");",
-            "        if (nextAuthor) {",
-            "          if (!badge && actionRow) {",
-            "            badge = document.createElement(\"span\");",
-            "            badge.className = \"author-badge\";",
-            "            actionRow.appendChild(badge);",
-            "          }",
-            "          if (badge) {",
-            "            badge.textContent = nextAuthor;",
-            "            badge.title = nextAuthor;",
-            "          }",
-            "        } else if (badge) {",
-            "          badge.remove();",
-            "        }",
+            "        syncRowAuthorUi(li, nextAuthor);",
             "      }",
             "    }",
             "    refreshGitHubActionsStatus();",
@@ -2168,21 +2103,28 @@ jobs:
                 width: 100%;
                 min-width: 0;
               }
-              .file-top-row {
+              .file-top-meta-row {
                 display: flex;
-                align-items: flex-start;
+                align-items: center;
                 justify-content: space-between;
                 gap: 8px;
                 width: 100%;
                 min-width: 0;
+              }
+              .top-meta-left {
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                min-width: 0;
+                flex: 1 1 auto;
               }
               .file-main {
                 display: flex;
                 flex-direction: column;
                 align-items: stretch;
                 gap: 3px;
+                width: 100%;
                 min-width: 0;
-                flex: 1 1 auto;
               }
               .input-date-meta {
                 display: block;
@@ -2289,6 +2231,14 @@ jobs:
               .chain-icon {
                 flex-shrink: 0;
               }
+              .author-group {
+                display: inline-flex;
+                align-items: center;
+                gap: 3px;
+                max-width: 100%;
+                min-width: 0;
+                margin-left: auto;
+              }
               .author-badge {
                 display: inline-flex;
                 align-items: center;
@@ -2304,9 +2254,31 @@ jobs:
                 overflow: hidden;
                 text-overflow: ellipsis;
                 max-width: 100%;
-                flex: 0 1 auto;
                 min-width: 0;
-                margin-left: auto;
+              }
+              .author-copy-btn {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                width: 20px;
+                height: 20px;
+                padding: 0;
+                border: 1px solid var(--border);
+                border-radius: 5px;
+                background: transparent;
+                color: var(--muted);
+                cursor: pointer;
+                flex-shrink: 0;
+                transition: background-color 0.15s, color 0.15s, border-color 0.15s;
+              }
+              .author-copy-btn:hover {
+                color: var(--text);
+                background: var(--surface);
+              }
+              .author-copy-btn.copied {
+                color: var(--success);
+                border-color: #82c995;
+                background: var(--success-bg);
               }
               .date {
                 font-size: 0.78rem;
@@ -2679,23 +2651,6 @@ jobs:
                 background: var(--danger);
                 color: #ffffff;
               }
-              .ui-dialog-emoji-btn {
-                display: inline-flex;
-                align-items: center;
-                justify-content: center;
-                width: 28px;
-                height: 28px;
-                padding: 0;
-                border: 1px solid var(--border);
-                border-radius: 7px;
-                background: var(--surface);
-                font-size: 0.82rem;
-                line-height: 1;
-                cursor: pointer;
-              }
-              .ui-dialog-emoji-btn:hover {
-                background: #eef1f4;
-              }
               .ui-dialog-flip-btn {
                 width: 100%;
                 margin-bottom: 18px;
@@ -2729,7 +2684,7 @@ jobs:
                 .row-content {
                   gap: 4px;
                 }
-                .file-top-row {
+                .file-top-meta-row {
                   gap: 6px;
                 }
                 .file-main {
@@ -2754,6 +2709,10 @@ jobs:
                 .author-badge {
                   padding: 1px 5px;
                   font-size: 0.7rem;
+                }
+                .author-copy-btn {
+                  width: 18px;
+                  height: 18px;
                 }
                 .date {
                   font-size: 0.73rem;
