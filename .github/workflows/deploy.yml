@@ -2537,7 +2537,7 @@ jobs:
                 display: flex;
                 flex-direction: column;
                 gap: 14px;
-                padding: 18px 18px 0 46px;
+                padding: 50vh 18px 50vh 46px;
               }
               .ui-dialog-message {
                 margin: 0;
